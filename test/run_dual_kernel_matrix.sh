@@ -174,9 +174,9 @@ make modules_prepare
 cd "$repo"
 sudo make clean
 sudo make
-vermagic=$(modinfo -F vermagic "$repo/ubdio_stub.ko")
+vermagic=$(modinfo -F vermagic "$repo/ubdio.ko")
 if [[ $vermagic != "$version "* ]]; then
-	printf 'ubdio_stub.ko vermagic mismatch: %s, expected %s\n' \
+	printf 'ubdio.ko vermagic mismatch: %s, expected %s\n' \
 		"$vermagic" "$version" >&2
 	exit 1
 fi
@@ -344,6 +344,9 @@ generate_reports()
 
 main()
 {
+	printf 'CMB-based VM matrix is retired; use real CANN/HBM tests\n' >&2
+	return 1
+
 	printf 'matrix results: %s\n' "$RESULT_BASE"
 	if [[ $BUILD_KERNELS == 1 ]]; then
 		"$SCRIPT_DIR/build_guest_kernels.sh"

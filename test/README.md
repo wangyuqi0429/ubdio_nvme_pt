@@ -1,9 +1,23 @@
 # UBDIO prepared-VM tests
 
+The CMB HAL stub has been removed. The prepared-VM entry points using
+`common.sh`, plus `run_all_tests_in_vm.sh` and `run_dual_kernel_matrix.sh`,
+are retired and fail before starting their test workflow. Their CMB offsets
+must not be passed to the real CANN backend. The old suite bodies remain for
+reference; they have not been converted into real-device tests.
+
+For real CANN/HBM validation, see the prerequisites in
+[the memory backend documentation](../doc/ubdio_mem_backend.md#真实设备验证要求).
+Host-only tests can still be built and run individually.
+
+The optional real-provider UBMEM probe is documented in
+[the Host resource API](../doc/ubdio_ubmem_api.md#一条真实设备测试).
+It checks resource acquisition, duplicate references, metadata and release
+inside the HBM owner's process; it does not use the retired CMB workflow.
+
 ## Host-only topology regression
 
-`basic_test.sh` runs `topo_devt_test` after building the test binaries.
-The build itself only compiles it. To run this regression alone without
+The build only compiles `topo_devt_test`. To run this regression alone without
 hardware or a loaded driver, use `./test/topo_devt_test` after building.
 It mocks sysfs and ioctls to check `dev_t` discovery without target `/dev`
 nodes, namespace and partition sizes in sectors, UBDIO regular-file and

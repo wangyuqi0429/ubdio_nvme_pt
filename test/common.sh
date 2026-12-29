@@ -53,17 +53,9 @@ die()
 
 init_work_dir()
 {
-	local prefix=$1
-
-	if [[ -z $WORK_BASE ]]; then
-		WORK_DIR=$(mktemp -d "/tmp/$prefix.XXXXXX")
-	else
-		mkdir -p "$WORK_BASE"
-		WORK_BASE=$(readlink -f "$WORK_BASE")
-		WORK_DIR=$(mktemp -d "$WORK_BASE/$prefix.XXXXXX")
-	fi
-	MOUNT_DIR=$WORK_DIR/mnt
-	mkdir -p "$MOUNT_DIR"
+	# These entry points assume CMB offsets, not real CANN allocations.
+	# Stop before callers install cleanup traps or change devices/modules.
+	die "CMB-based test entry points are retired; use a real CANN/HBM test entry point"
 }
 
 cleanup_storage()
@@ -109,7 +101,6 @@ cleanup()
 	cleanup_storage
 	set +e
 	rmmod ubdio >/dev/null 2>&1
-	rmmod ubdio_stub >/dev/null 2>&1
 	if (( DEBUGFS_MOUNTED )); then
 		umount /sys/kernel/debug >/dev/null 2>&1
 	fi
@@ -354,20 +345,7 @@ save_kernel_identity()
 
 load_modules()
 {
-	log "Loading CMB stub at PA 0x$(printf '%x' "$BAR2_START")"
-	rmmod ubdio >/dev/null 2>&1 || true
-	rmmod ubdio_stub >/dev/null 2>&1 || true
-	insmod "$REPO_ROOT/ubdio_stub.ko" base_pa="$BAR2_START" max_pages="$CMB_MAX_PAGES"
-	insmod "$REPO_ROOT/ubdio.ko"
-	[[ -c /dev/ubdio_device ]] || die "/dev/ubdio_device was not created"
-	chmod 600 /dev/ubdio_device
-
-	if ! mountpoint -q /sys/kernel/debug; then
-		mount -t debugfs debugfs /sys/kernel/debug
-		DEBUGFS_MOUNTED=1
-	fi
-	[[ -w /sys/kernel/debug/ubdio_device/summary ]] ||
-		die "ubdio debugfs summary is unavailable"
+	die "CMB module loading was removed; load the real CANN driver and ubdio separately"
 }
 
 next_seed()

@@ -131,7 +131,6 @@ run_fio_case()
 	log "fio $name"
 	# Drop ubdio modules so fio hits the raw NVMe path.
 	rmmod ubdio >/dev/null 2>&1 || true
-	rmmod ubdio_stub >/dev/null 2>&1 || true
 
 	out=$(fio --name="$name" --filename="$DEV1" --direct=1 \
 		--ioengine=libaio --rw="$fio_rw" $fio_bs --iodepth="$qd" \

@@ -2,9 +2,11 @@
 
 UBDIO provides a kernel module and userspace library to implement direct storage transfer between an NVMe SSD and an NPU.
 
-The current memory backend uses CANN's P2P page-table interfaces and the
-storage path uses the Linux NVMe driver. The UBDIO name does not imply that
-a UBMEM backend has already been implemented.
+The current NVMe memory backend uses CANN's P2P page-table interfaces and the
+storage path uses the Linux NVMe driver. An optional UBMEM Host-kernel resource
+service obtains UBA, EID/token and opaque resource handles through real
+ubdevshm interfaces. It does not map a CPU VA or supply NVMe DMA addresses.
+See [the UBMEM resource API](doc/ubdio_ubmem_api.md).
 
 ## Naming and entry points
 

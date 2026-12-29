@@ -59,7 +59,6 @@ static DEFINE_RATELIMIT_STATE(ubdio_mem_ratelimit, 5 * HZ, 30);
 #define UBDIO_MAX_EXTENTS 1048576U
 #define UBDIO_MAX_IOV_SIZE (2U << 30)
 #define UBDIO_MAX_EXTENT_SIZE ((u64)U32_MAX << SECTOR_SHIFT)
-#define UBDIO_MIN_PAGE_SIZE (4U << 10)
 #define UBDIO_MEM_MAX_TOTAL_RANGES 65536U
 /* Power-of-two CQ; caps outstanding I/Os per batch (in-flight + unharvested). */
 #define UBDIO_CQ_SIZE UBDIO_UAPI_MAX_IO_NR
@@ -77,16 +76,8 @@ struct ubdio_iov_iter {
 	u64 count;
 };
 
-struct ubdio_iov_map {
-	u64 aligned_addr;
-	u64 aligned_size;
-	struct p2p_page_table *page_table;
-	u32 page_size;
-	u32 pa_num;
-};
-
 struct ubdio_pinned_pa {
-	struct ubdio_iov_map *maps;
+	struct ubdio_mem **mems;
 	unsigned int pinned_map_nr;
 };
 
@@ -97,11 +88,7 @@ struct ubdio_mem_region {
 	u64 addr;                       /* registered VA start */
 	u64 size;                       /* registered byte length */
 	u64 end;                        /* addr + size */
-	u64 aligned_addr;               /* page_size-aligned VA start */
-	struct p2p_page_table *page_table; /* CANN handle; pages_info[] used directly */
-	u32 page_size;
-	u32 pa_num;
-	u32 page_shift;                 /* ilog2(page_size) */
+	struct ubdio_mem *mem;          /* opaque pinned-memory handle */
 
 	atomic_t table_refs;            /* live ubdio_mem_tables referencing this region */
 	struct completion unused;       /* signaled when table_refs drops to 0 */
@@ -115,7 +102,6 @@ struct ubdio_mem_region {
  */
 struct ubdio_mem_table {
 	unsigned int nr_regions;
-	u32 min_page_shift;             /* min(page_shift) across all regions */
 	pid_t owner_pid;                /* TGID reported in debugfs */
 	u64 *reg_starts;                /* sorted VA starts, nr_regions entries */
 	struct ubdio_mem_region **regions;/* pinned regions in sorted VA order */
@@ -241,10 +227,14 @@ int ubdio_debugfs_memory_show(struct seq_file *seq, void *unused)
 			   tbl->regions[tbl->nr_regions - 1]->end);
 		for (i = 0; i < tbl->nr_regions; i++) {
 			const struct ubdio_mem_region *reg = tbl->regions[i];
+			struct ubdio_mem_info info;
+
+			if (ubdio_mem_get_info(reg->mem, &info))
+				continue;
 
 			seq_printf(seq, "  segment %u: va [0x%llx, 0x%llx) aligned 0x%llx page_size 0x%x\n",
 				   i, reg->addr, reg->end,
-				   reg->aligned_addr, reg->page_size);
+				   info.aligned_addr, info.page_size);
 		}
 		percpu_ref_put(&tbl->io_refs);
 	}
@@ -324,93 +314,17 @@ static int ubdio_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static void ubdio_mem_free_callback(void *data)
-{
-	(void)data;
-}
-
-static int ubdio_pin_va_range(u64 addr, u64 size, struct ubdio_iov_map *map)
-{
-	struct p2p_page_table *page_table = NULL;
-	u64 aligned_addr;
-	u64 aligned_end;
-	u64 end;
-	u64 get_addr;
-	u64 get_end;
-	u64 get_size;
-	u64 page_num;
-	int err;
-
-	if (!size)
-		return -EINVAL;
-	if (check_add_overflow(addr, size, &end))
-		return -EOVERFLOW;
-	get_addr = round_down(addr, (u64)PAGE_SIZE);
-	if (check_add_overflow(end, (u64)PAGE_SIZE - 1, &get_end))
-		return -EOVERFLOW;
-	get_end = round_down(get_end, (u64)PAGE_SIZE);
-	get_size = get_end - get_addr;
-
-	err = ubdio_mem_get_pages(get_addr, get_size, ubdio_mem_free_callback, NULL, &page_table);
-	if (err) {
-		pr_err("get page table addr 0x%llx size 0x%llx err %d\n", get_addr, get_size, err);
-		return err;
-	}
-
-	if (!page_table || page_table->version != P2P_GET_PAGE_VERSION || !page_table->pages_info ||
-	    page_table->page_size < UBDIO_MIN_PAGE_SIZE || page_table->page_size > U32_MAX ||
-	    !is_power_of_2(page_table->page_size)) {
-		pr_err("invalid page table version %u page_size 0x%llx\n",
-		       page_table ? page_table->version : 0,
-		       page_table ? page_table->page_size : 0);
-		err = -EINVAL;
-		goto put_pages;
-	}
-
-	aligned_addr = round_down(addr, page_table->page_size);
-	if (check_add_overflow(end, page_table->page_size - 1, &aligned_end)) {
-		err = -EOVERFLOW;
-		goto put_pages;
-	}
-	aligned_end = round_down(aligned_end, page_table->page_size);
-	page_num = (aligned_end - aligned_addr) / page_table->page_size;
-	if (!page_num || page_num > U32_MAX || page_table->page_num != page_num) {
-		pr_err("invalid page table page_num %llu expected %llu\n",
-		       page_table->page_num, page_num);
-		err = -EINVAL;
-		goto put_pages;
-	}
-
-	pr_debug("pinned VA 0x%llx+0x%llx ver %u page_num %llu page_size 0x%llx\n",
-		 addr, size, page_table->version, page_num, page_table->page_size);
-
-	map->aligned_addr = aligned_addr;
-	map->aligned_size = aligned_end - aligned_addr;
-	map->page_table = page_table;
-	map->page_size = (u32)page_table->page_size;
-	map->pa_num = (u32)page_num;
-	return 0;
-
-put_pages:
-	if (page_table)
-		ubdio_mem_put_pages(page_table);
-	return err;
-}
-
 static void ubdio_put_pinned_pa(struct ubdio_pinned_pa *pinned_pa)
 {
 	unsigned int i;
 
 	for (i = 0; i < pinned_pa->pinned_map_nr; i++) {
-		struct ubdio_iov_map *map = &pinned_pa->maps[i];
-		int err;
+		int err = ubdio_mem_unpin(pinned_pa->mems[i]);
 
-		err = ubdio_mem_put_pages(map->page_table);
 		if (err)
-			pr_err("put page table %u err %d\n", i, err);
+			pr_err("unpin memory %u err %d\n", i, err);
 	}
-
-	kvfree(pinned_pa->maps);
+	kvfree(pinned_pa->mems);
 	kfree(pinned_pa);
 }
 
@@ -461,7 +375,6 @@ static struct ubdio_mem_table *ubdio_mem_table_alloc(struct list_head *regions,
 {
 	struct ubdio_mem_table *tbl;
 	struct ubdio_mem_region *reg;
-	u32 min_shift = U32_MAX;
 	unsigned int i = 0;
 	int err;
 
@@ -485,14 +398,11 @@ static struct ubdio_mem_table *ubdio_mem_table_alloc(struct list_head *regions,
 	list_for_each_entry(reg, regions, node) {
 		tbl->reg_starts[i] = reg->addr;
 		tbl->regions[i] = reg;
-		if (reg->page_shift < min_shift)
-			min_shift = reg->page_shift;
 		atomic_inc(&reg->table_refs);
 		i++;
 	}
 	WARN_ON_ONCE(i != nr_regions);
 	tbl->nr_regions = nr_regions;
-	tbl->min_page_shift = min_shift;
 	tbl->owner_pid = owner_pid;
 	return tbl;
 
@@ -506,43 +416,25 @@ free_arrays:
 static int ubdio_pin_mem_region(u64 addr, u64 size, struct ubdio_mem_region **reg_out)
 {
 	struct ubdio_mem_region *reg;
-	struct ubdio_iov_map map;
-	u32 i;
 	int err;
 
 	reg = kzalloc(sizeof(*reg), GFP_KERNEL);
 	if (!reg)
 		return -ENOMEM;
 
-	err = ubdio_pin_va_range(addr, size, &map);
+	err = ubdio_mem_pin(addr, size, &reg->mem);
 	if (err)
 		goto free_reg;
-
-	for (i = 0; i < map.pa_num; i++) {
-		if (map.page_table->pages_info[i].pa & (SECTOR_SIZE - 1)) {
-			pr_err("unaligned PA 0x%llx at page %u for addr 0x%llx\n",
-			       map.page_table->pages_info[i].pa, i, addr);
-			err = -EINVAL;
-			goto put_pages;
-		}
-	}
 
 	reg->addr = addr;
 	reg->size = size;
 	reg->end = addr + size;
-	reg->aligned_addr = map.aligned_addr;
-	reg->page_table = map.page_table;
-	reg->page_size = map.page_size;
-	reg->pa_num = map.pa_num;
-	reg->page_shift = ilog2(reg->page_size);
 	atomic_set(&reg->table_refs, 0);
 	init_completion(&reg->unused);
 	INIT_LIST_HEAD(&reg->node);
 	*reg_out = reg;
 	return 0;
 
-put_pages:
-	ubdio_mem_put_pages(map.page_table);
 free_reg:
 	kfree(reg);
 	return err;
@@ -552,7 +444,7 @@ static void ubdio_unpin_mem_region(struct ubdio_mem_region *reg)
 {
 	int err;
 
-	err = ubdio_mem_put_pages(reg->page_table);
+	err = ubdio_mem_unpin(reg->mem);
 	if (err)
 		pr_err("put page table addr 0x%llx err %d\n", reg->addr, err);
 	kfree(reg);
@@ -945,91 +837,91 @@ static void ubdio_iov_iter_advance(struct ubdio_iov_iter *iter, u64 bytes)
 	iter->iov_offset = 0;
 }
 
+/* Append spans in logical IOV order without exposing the backend page layout. */
+static int ubdio_mem_append_spans(const struct ubdio_mem *mem, u64 offset, u64 size,
+				 struct ubdio_pa_iov *pa_iov, unsigned int capacity,
+				 unsigned int *nr, u64 *next_pa)
+{
+	while (size) {
+		u64 pa, length;
+		int err;
+
+		err = ubdio_mem_get_span(mem, offset, size, &pa, &length);
+		if (err)
+			return err;
+		if ((pa | length) & (SECTOR_SIZE - 1))
+			return -EINVAL;
+		if (!*nr || pa != *next_pa) {
+			if (*nr >= capacity)
+				return -E2BIG;
+			pa_iov[*nr].addr = pa;
+			pa_iov[*nr].len = length;
+			(*nr)++;
+		} else if (check_add_overflow(pa_iov[*nr - 1].len, length,
+					      &pa_iov[*nr - 1].len)) {
+			return -EOVERFLOW;
+		}
+		/* get_span checked the address end for overflow. */
+		*next_pa = pa + length;
+		offset += length;
+		size -= length;
+	}
+	return 0;
+}
+
 static int get_pa_iov(const struct ubdio_uapi_iov *iov, unsigned int iov_nr,
 		      struct ubdio_pa_iov **pa_iov, unsigned int *pa_iov_nr,
 		      struct ubdio_pinned_io_mem *pinned_mem)
 {
 	struct ubdio_pinned_pa *pinned_pa;
 	struct ubdio_pa_iov *new_pa_iov;
-	struct ubdio_pa_iov *cur_pa_iov;
-	struct ubdio_iov_map *maps;
-	unsigned int new_pa_iov_nr;
+	unsigned int capacity = 0, nr = 0;
 	unsigned int i;
 	int err;
 
 	pinned_pa = kzalloc(sizeof(*pinned_pa), GFP_KERNEL);
 	if (!pinned_pa)
 		return -ENOMEM;
-	pinned_pa->maps = kvcalloc(iov_nr, sizeof(*pinned_pa->maps), GFP_KERNEL);
-	if (!pinned_pa->maps) {
+	pinned_pa->mems = kvcalloc(iov_nr, sizeof(*pinned_pa->mems), GFP_KERNEL);
+	if (!pinned_pa->mems) {
 		err = -ENOMEM;
 		goto put_pinned_pa;
 	}
-	maps = pinned_pa->maps;
-
-	new_pa_iov_nr = 0;
 	for (i = 0; i < iov_nr; i++) {
-		err = ubdio_pin_va_range(iov[i].addr, iov[i].size, &maps[i]);
+		u32 count;
+
+		err = ubdio_mem_pin(iov[i].addr, iov[i].size, &pinned_pa->mems[i]);
 		if (err) {
-			pr_err("get page table addr 0x%llx size 0x%x iov %u err %d\n",
+			pr_err("pin addr 0x%llx size 0x%x iov %u err %d\n",
 			       iov[i].addr, iov[i].size, i, err);
 			goto put_pinned_pa;
 		}
 		pinned_pa->pinned_map_nr++;
-		if (maps[i].pa_num > UINT_MAX - new_pa_iov_nr) {
+		err = ubdio_mem_max_spans(pinned_pa->mems[i], 0, iov[i].size, &count);
+		if (err)
+			goto put_pinned_pa;
+		if (count > UINT_MAX - capacity) {
 			err = -E2BIG;
 			goto put_pinned_pa;
 		}
-		new_pa_iov_nr += maps[i].pa_num;
+		capacity += count;
 	}
-
-	new_pa_iov = kvmalloc_array(new_pa_iov_nr, sizeof(*new_pa_iov), GFP_KERNEL);
+	new_pa_iov = kvmalloc_array(capacity, sizeof(*new_pa_iov), GFP_KERNEL);
 	if (!new_pa_iov) {
 		err = -ENOMEM;
 		goto put_pinned_pa;
 	}
-
-	cur_pa_iov = new_pa_iov;
 	for (i = 0; i < iov_nr; i++) {
+		/* Preserve one-shot coalescing within, not across, each IOV. */
 		u64 next_pa = ULLONG_MAX;
-		u32 remaining = iov[i].size;
-		u32 offset = iov[i].addr - maps[i].aligned_addr;
-		unsigned int j;
 
-		for (j = 0; j < maps[i].pa_num; j++) {
-			u32 len = min(remaining, maps[i].page_size - offset);
-			u64 pa = maps[i].page_table->pages_info[j].pa + offset;
-
-			if ((pa | len) & (SECTOR_SIZE - 1)) {
-				pr_err("unaligned PA IOV addr 0x%llx, len 0x%x, iov %u\n",
-				       pa, len, i);
-				err = -EINVAL;
-				break;
-			}
-			if (pa != next_pa) {
-				cur_pa_iov->addr = pa;
-				cur_pa_iov->len = len;
-				cur_pa_iov++;
-			} else {
-				cur_pa_iov[-1].len += len;
-			}
-			next_pa = pa + len;
-			remaining -= len;
-			offset = 0;
-		}
-
+		err = ubdio_mem_append_spans(pinned_pa->mems[i], 0, iov[i].size,
+					    new_pa_iov, capacity, &nr, &next_pa);
 		if (err)
 			goto free_pa_iov;
-		if (remaining) {
-			pr_err("PA list leaves 0x%x bytes for iov %u\n",
-			       remaining, i);
-			err = -EINVAL;
-			goto free_pa_iov;
-		}
 	}
-
 	*pa_iov = new_pa_iov;
-	*pa_iov_nr = cur_pa_iov - new_pa_iov;
+	*pa_iov_nr = nr;
 	*pinned_mem = (struct ubdio_pinned_io_mem) {
 		.pinned = true,
 		.pinned_pa = pinned_pa,
@@ -1130,92 +1022,78 @@ static const struct ubdio_mem_region *ubdio_mem_find_region(const struct ubdio_m
 	return tbl->regions[lo];
 }
 
-/* Translate one IOV (must fit in one region) and coalesce physically contiguous PAs. */
-static int ubdio_mem_map_iov(const struct ubdio_mem_table *tbl, const struct ubdio_uapi_iov *iov,
-			   unsigned int *cursor, struct ubdio_pa_iov *pa_iov,
-			   unsigned int *pa_iov_nr, u64 *next_pa)
+static int ubdio_mem_resolve_iov(const struct ubdio_mem_table *tbl,
+				  const struct ubdio_uapi_iov *iov,
+				  unsigned int *cursor,
+				  const struct ubdio_mem_region **reg_out)
 {
-	const struct ubdio_mem_region *reg;
-	const struct p2p_page_info *pages_info;
-	u64 seg_offset;
-	u64 page_idx;
-	u32 page_offset;
-	u32 remaining = iov->size;
+	const struct ubdio_mem_region *reg = ubdio_mem_find_region(tbl, iov->addr, cursor);
 
-	reg = ubdio_mem_find_region(tbl, iov->addr, cursor);
-	if (!reg || remaining > reg->end - iov->addr) {
+	if (!reg || iov->size > reg->end - iov->addr) {
 		pr_err_ratelimited("registered IOV 0x%llx+0x%x out of segment range\n",
-				   iov->addr, remaining);
+				   iov->addr, iov->size);
 		return -ERANGE;
 	}
-
-	pages_info = reg->page_table->pages_info;
-	seg_offset = iov->addr - reg->aligned_addr;
-	page_idx = seg_offset >> reg->page_shift;
-	page_offset = seg_offset & (reg->page_size - 1);
-
-	while (remaining) {
-		u32 len = min(remaining, reg->page_size - page_offset);
-		u64 pa = pages_info[page_idx].pa + page_offset;
-
-		if ((pa | len) & (SECTOR_SIZE - 1))
-			return -EINVAL;
-		if (!*pa_iov_nr || pa != *next_pa) {
-			pa_iov[*pa_iov_nr].addr = pa;
-			pa_iov[*pa_iov_nr].len = len;
-			(*pa_iov_nr)++;
-		} else {
-			pa_iov[*pa_iov_nr - 1].len += len;
-		}
-		*next_pa = pa + len;
-		remaining -= len;
-		page_idx++;
-		page_offset = 0;
-	}
+	*reg_out = reg;
 	return 0;
 }
 
 static int get_registered_pa_iov(int mem_fd, const struct ubdio_uapi_iov *iov,
-				 unsigned int iov_nr, u64 data_size,
+				 unsigned int iov_nr,
 				 struct ubdio_pa_iov **pa_iov_out,
 				 unsigned int *pa_iov_nr_out,
 				 struct ubdio_pinned_io_mem *pinned_mem)
 {
 	struct ubdio_mem_table *tbl;
 	struct ubdio_pa_iov *pa_iov;
-	u64 max_pa_iov;
+	u64 capacity = 0;
 	u64 next_pa = ULLONG_MAX;
-	unsigned int cursor = 0;
-	unsigned int pa_iov_nr = 0;
+	unsigned int cursor = 0, nr = 0;
 	unsigned int i;
 	int err;
 
 	err = ubdio_resolve_mem_fd(mem_fd, &tbl);
 	if (err)
 		return err;
+	/* Count through the backend, reusing the pinned handles in this snapshot. */
+	for (i = 0; i < iov_nr; i++) {
+		const struct ubdio_mem_region *reg;
+		u32 count;
 
-	max_pa_iov = (data_size >> tbl->min_page_shift) + 2ULL * iov_nr;
-	if (max_pa_iov > UINT_MAX) {
-		pr_err_ratelimited("registered PA IOV count %llu exceeds limit (data_size 0x%llx iov_nr %u)\n",
-				   max_pa_iov, data_size, iov_nr);
-		err = -E2BIG;
-		goto put_tbl;
+		err = ubdio_mem_resolve_iov(tbl, &iov[i], &cursor, &reg);
+		if (err)
+			goto put_tbl;
+		err = ubdio_mem_max_spans(reg->mem, iov[i].addr - reg->addr,
+					 iov[i].size, &count);
+		if (err)
+			goto put_tbl;
+		capacity += count;
+		if (capacity > UINT_MAX) {
+			err = -E2BIG;
+			goto put_tbl;
+		}
 	}
-
-	pa_iov = kvmalloc_array(max_pa_iov, sizeof(*pa_iov), GFP_KERNEL);
+	pa_iov = kvmalloc_array((unsigned int)capacity, sizeof(*pa_iov), GFP_KERNEL);
 	if (!pa_iov) {
 		err = -ENOMEM;
 		goto put_tbl;
 	}
-
+	cursor = 0;
 	for (i = 0; i < iov_nr; i++) {
-		err = ubdio_mem_map_iov(tbl, &iov[i], &cursor, pa_iov, &pa_iov_nr, &next_pa);
+		const struct ubdio_mem_region *reg;
+
+		err = ubdio_mem_resolve_iov(tbl, &iov[i], &cursor, &reg);
+		if (err)
+			goto free_pa_iov;
+		/* Registered IOVs retain the existing cross-IOV coalescing. */
+		err = ubdio_mem_append_spans(reg->mem, iov[i].addr - reg->addr,
+					    iov[i].size, pa_iov, (unsigned int)capacity,
+					    &nr, &next_pa);
 		if (err)
 			goto free_pa_iov;
 	}
-
 	*pa_iov_out = pa_iov;
-	*pa_iov_nr_out = pa_iov_nr;
+	*pa_iov_nr_out = nr;
 	*pinned_mem = (struct ubdio_pinned_io_mem) {
 		.pinned = true,
 		.reg_mem = true,
@@ -1683,7 +1561,7 @@ static void ubdio_io_ctx_put(struct ubdio_io_context *io_ctx)
 	/*
 	 * Registered: drop the percpu_ref on the completion path (safe).
 	 * One-shot: leave pinned until ubdio_retire_cq_head so
-	 * hal_kernel_p2p_put_pages never runs in softirq.
+	 * backend unpin never runs in softirq.
 	 */
 	if (io_ctx->pinned_mem.reg_mem)
 		ubdio_unpin_io_mem(&io_ctx->pinned_mem);
@@ -1903,7 +1781,7 @@ static int ubdio_submit_one(struct ubdio_batch *batch, const struct ubdio_uapi_i
 	}
 
 	if (param->flags & UBDIO_UAPI_IO_F_REGISTERED_MEM)
-		err = get_registered_pa_iov(param->mem_fd, iov, param->iov_nr, data_size,
+		err = get_registered_pa_iov(param->mem_fd, iov, param->iov_nr,
 					    &pa_iov, &pa_iov_nr, &pinned_mem);
 	else
 		err = get_pa_iov(iov, param->iov_nr, &pa_iov, &pa_iov_nr,

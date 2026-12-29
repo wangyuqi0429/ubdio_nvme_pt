@@ -20,3 +20,4 @@
 /ubdio_write_fb_mock_acl_scalar.so
 /ubdio_write_fb_bench
 /loop_unwritten_test
+/ubdio_ubmem_probe.so

@@ -149,6 +149,8 @@ main()
 		return 0
 	fi
 	(( $# == 0 )) || die "only --help is accepted"
+	die "CMB-based VM suites are retired; use real CANN/HBM tests"
+	return 1
 
 	validate_options
 	prepare_result_directories

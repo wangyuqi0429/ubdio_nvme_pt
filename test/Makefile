@@ -20,6 +20,10 @@ UBDIO_WRITE_FB_TEST_LIBS := ubdio_write_fb_mock_acl.so ubdio_write_fb_mock_acl_s
 
 all: $(TEST_BINS) $(UBDIO_WRITE_FB_TEST_LIBS)
 
+# Opt-in helper for an existing real-HBM owner process; no HAL mock.
+ubdio_ubmem_probe.so: ubdio_ubmem_probe.c ubdio_ubmem_probe_uapi.h
+	$(CC) $(CFLAGS) -fPIC -shared -o $@ $<
+
 topo_devt_test: topo_devt_test.c ../file_ubdio/file_ubdio_api.c \
 		$(UBDIO_SRCS) ../file_ubdio/ubdio_common.c \
 		../file_ubdio/file_ubdio_api.h $(UBDIO_HDRS) ../file_ubdio/ubdio_common.h \
@@ -156,4 +160,4 @@ ubdio_write_fb_bench: ubdio_write_fb_bench.c hbm_acl.c hbm_acl.h $(UBDIO_SRCS) \
 		-Wl,--wrap=ubdio_check_uapi,--wrap=fallocate,--wrap=fallocate64
 
 clean:
-	rm -f $(TEST_BINS) $(UBDIO_WRITE_FB_TEST_LIBS)
+	rm -f $(TEST_BINS) $(UBDIO_WRITE_FB_TEST_LIBS) ubdio_ubmem_probe.so
