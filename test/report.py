@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and validate detailed XDS dual-kernel test reports."""
+"""Generate and validate detailed UBDIO dual-kernel test reports."""
 
 import argparse
 import csv
@@ -26,7 +26,7 @@ KERNEL_BAD_RE = re.compile(
     re.IGNORECASE,
 )
 EXPECTED_VARIANTS = {"kasan", "nokasan"}
-STRESS_APIS = ("c", "python", "nds-c", "nds-python")
+STRESS_APIS = ("c", "python", "ubdio-c", "ubdio-python")
 STRESS_MEMORY_MODES = ("normal", "registered")
 STRESS_TOPOLOGIES = ("raid0",)
 LEGACY_STRESS_TOPOLOGIES = ("dm", "nvme", "raid0")
@@ -35,7 +35,20 @@ STRESS_WORKERS = 16
 CQ_CHECK_WORKERS = 8
 CQ_CHECK_ITERATIONS = 16
 CQ_CHECK_MODES = ("cq-race", "cq-race-drain")
-CQ_CHECK_APIS = ("nds-c", "nds-python")
+CQ_CHECK_APIS = ("ubdio-c", "ubdio-python")
+
+# Archived artifacts retain their original API and kernel identifiers.
+LEGACY_API_NAMES = {"nds-c": "ubdio-c", "nds-python": "ubdio-python"}
+
+
+def canonical_api_name(api: str) -> str:
+    suffix = "-registered" if api.endswith("-registered") else ""
+    base = api.removesuffix(suffix) if suffix else api
+    return LEGACY_API_NAMES.get(base, base) + suffix
+
+
+def canonical_suite_label(label: str) -> str:
+    return ".".join(canonical_api_name(part) for part in label.split("."))
 
 
 @dataclass
@@ -126,7 +139,7 @@ def parse_cases(text: str) -> List[TestCaseResult]:
                 occurrence=occurrence,
                 suite="",
                 topology="",
-                api=match.group(1),
+                api=canonical_api_name(match.group(1)),
                 memory_mode="",
                 io_mode="",
                 expected=expected,
@@ -188,14 +201,15 @@ def parse_kernel_identity(path: Path) -> KernelIdentity:
             identity.cmdline = line.removeprefix("CMDLINE=")
 
     if not identity.variant:
-        if "xds-nokasan" in identity.version:
+        if re.search(r"(?:ubdio|xds)-nokasan", identity.version):
             identity.variant = "nokasan"
-        elif "xds-kasan" in identity.version:
+        elif re.search(r"(?:ubdio|xds)-kasan", identity.version):
             identity.variant = "kasan"
     return identity
 
 
 def suite_dimensions(label: str) -> Tuple[str, str, str, str]:
+    label = canonical_suite_label(label)
     parts = label.split(".")
     topology = parts[0]
     api = parts[-2] if len(parts) >= 3 else "unknown"
@@ -229,9 +243,18 @@ def process_artifact_dir(
     dmesg_by_label = {
         path.stem: path for path in artifact_dir.glob("*.dmesg")
     }
+    seen_labels: Dict[str, str] = {}
 
     for output_path in sorted(artifact_dir.glob("*.out")):
-        label = output_path.stem
+        raw_label = output_path.stem
+        label = canonical_suite_label(raw_label)
+        if label in seen_labels:
+            errors.append(
+                f"{identity.variant}/{label}: duplicate suite after name "
+                f"normalization: {seen_labels[label]} and {raw_label}"
+            )
+            continue
+        seen_labels[label] = raw_label
         topology, api, memory_mode, io_mode = suite_dimensions(label)
         text = output_path.read_text(
             encoding="utf-8", errors="replace"
@@ -264,7 +287,7 @@ def process_artifact_dir(
                 "have no matching case"
             )
 
-        dmesg_path = dmesg_by_label.get(label)
+        dmesg_path = dmesg_by_label.get(raw_label)
         kernel_issues: List[KernelIssue] = []
         if dmesg_path:
             kernel_issues = scan_kernel_log(
@@ -567,7 +590,7 @@ def crc_status(case: TestCaseResult) -> str:
 
 def write_markdown(report: FullReport, path: Path) -> None:
     lines = [
-        "# XDS Dual-Kernel Test Report",
+        "# UBDIO Dual-Kernel Test Report",
         "",
         f"Run ID: `{report.run_id}`",
         "",
@@ -771,7 +794,7 @@ def build_report(base: Path) -> FullReport:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Generate detailed dual-kernel XDS test reports"
+        description="Generate detailed dual-kernel UBDIO test reports"
     )
     parser.add_argument("--artifact-dir", type=Path, required=True)
     parser.add_argument(

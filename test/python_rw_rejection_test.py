@@ -5,7 +5,7 @@ import errno
 import sys
 from pathlib import Path
 
-import file_p2p
+import file_ubdio
 
 
 def require(name: str, actual: int, expected: int) -> None:
@@ -28,7 +28,7 @@ def main() -> int:
 
     require(
         "unknown operation",
-        file_p2p.rw_file(-1, file_p2p.P2P_IO_WRITE + 1,
+        file_ubdio.rw_file(-1, file_ubdio.UBDIO_UAPI_IO_WRITE + 1,
                          str(args.regular_file), 0, iovs, 0, 0),
         -errno.EINVAL,
     )
@@ -37,21 +37,21 @@ def main() -> int:
     # fails the submit ioctl with EBADF.
     require(
         "regular file write",
-        file_p2p.rw_file(-1, file_p2p.P2P_IO_WRITE,
+        file_ubdio.rw_file(-1, file_ubdio.UBDIO_UAPI_IO_WRITE,
                          str(args.regular_file), 0, iovs, 0, 0),
         -errno.EBADF,
     )
     require(
         "negative host pid",
-        file_p2p.rw_file(-1, file_p2p.P2P_IO_READ,
+        file_ubdio.rw_file(-1, file_ubdio.UBDIO_UAPI_IO_READ,
                          str(args.regular_file), 0, iovs, 0, 0, -1),
         -errno.EINVAL,
     )
     require(
         "registered host pid",
-        file_p2p.rw_file(-1, file_p2p.P2P_IO_READ,
+        file_ubdio.rw_file(-1, file_ubdio.UBDIO_UAPI_IO_READ,
                          str(args.regular_file), 0, iovs, 1,
-                         file_p2p.P2P_IO_F_REGISTERED_MEM, 1),
+                         file_ubdio.UBDIO_UAPI_IO_F_REGISTERED_MEM, 1),
         -errno.EINVAL,
     )
     return 0

@@ -11,7 +11,9 @@ The run tested commit `8bd8c1f53476451204725f22bd4d3f0c935942c7` with
 
 The seven snapshots are disjoint and follow suite order in `full-suite.log`.
 Counting positive line counts by `(source basename, line_number)` for
-`dev.c`, `topo.c`, `debugfs.c`, `mem.c`, and `compat.h` gives:
+the historical source names `dev.c`, `topo.c`, `debugfs.c`, `mem.c`, and
+`compat.h` gives the table below. The archived kernel version and source
+names are retained as recorded; current sources use the `ubdio_` prefix.
 
 | Suite | Snapshot | Covered lines | Additional lines in run order |
 | --- | --- | ---: | ---: |
@@ -24,8 +26,8 @@ Counting positive line counts by `(source basename, line_number)` for
 | cq-race-nvme | 1788954416708013537 | 1083 | 0 |
 
 Basic plus any one original stress topology covers all **1321** lines and
-**99** functions reached by the full run. Stress adds baseline `topo.c:523`
-and `topo.c:548`: taking a reference when another thread installs the same
+**99** functions reached by the full run. Stress adds baseline `ubdio_topo.c:523`
+and `ubdio_topo.c:548`: taking a reference when another thread installs the same
 topology, and destroying the losing candidate. Retain concurrent stress to
 exercise this path; RAID0 also exercises stripe splitting. All four API
 frontends and normal/registered memory modes remain in this workload.
@@ -57,7 +59,7 @@ three snapshot intervals total about 19m 20s, including intervening setup.
   `cq_check_test.sh` exercises both fixed modes in C and Python with normal
   and registered memory, without CRC: eight variants of 8 workers x 16
   iterations (1,024 operations total). Both matrix runners include it.
-- Keep long live-drain testing opt-in through `XDS_RUN_CQ_RACE=1` in the VM
+- Keep long live-drain testing opt-in through `UBDIO_RUN_CQ_RACE=1` in the VM
   runner, or through `cq_race_test.sh` directly. This retains registered
   live-drain pressure for targeted validation.
 - Require the eight RAID0 dynamic-VA outputs in strict reports; also accept
@@ -70,7 +72,7 @@ The default CRC stress workload falls from **43,008 to 2,048 operations**
 (95.2% fewer). The new bounded CQ suite adds 1,024 non-CRC operations and
 replaces the 512 fixed CQ smoke operations formerly in basic. Other basic
 cases are unchanged. Standalone dm/NVMe dynamic stress
-remains available through `XDS_STRESS_MODE`.
+remains available through `UBDIO_STRESS_MODE`.
 
 The September 11 coverage supplement added **81 lines** and entered the
 remaining function through targeted failures. See
@@ -94,7 +96,7 @@ promised runtime for the trimmed suite or for KASAN.
 ## Further basic-suite reduction
 
 After remote basic validation measured 32m 04s and 33m 12s, the basic runner
-added `XDS_BASIC_PROFILE=quick|full` (default quick). The earlier statements
+added `UBDIO_BASIC_PROFILE=quick|full` (default quick). The earlier statements
 about unchanged basic coverage describe the first trimming change. See the
 README profile table for the current selection: all topologies and targeted
 errors remain, while full cross-products and CRC-enabled live smoke are

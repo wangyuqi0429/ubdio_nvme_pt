@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
-#ifndef P2P_DEBUGFS_TEST_H_
-#define P2P_DEBUGFS_TEST_H_
+#ifndef UBDIO_DEBUGFS_TEST_H_
+#define UBDIO_DEBUGFS_TEST_H_
 
 #include <errno.h>
 #include <pthread.h>

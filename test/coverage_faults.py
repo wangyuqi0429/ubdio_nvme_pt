@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Finite, task/stack-filtered allocation faults plus one namespace read fault.
-Requires root, an idle disposable NVMe namespace, CMB stub and p2p_dev loaded.
+Requires root, an idle disposable NVMe namespace, CMB stub and ubdio loaded.
 Build: cc -D_GNU_SOURCE -O2 -Wall -Wextra -Werror coverage_errors.c -o coverage_errors
 Usage: sudo python3 coverage_faults.py ./coverage_errors /dev/nvme0n1
 """
@@ -12,16 +12,16 @@ import sys
 binary, device = sys.argv[1:]
 debug = Path('/sys/kernel/debug')
 addresses = [int(s.split()[0], 16) for s in Path('/proc/kallsyms').read_text().splitlines()
-             if s.endswith('[p2p_dev]') and s.split()[1].lower() == 't']
+             if s.endswith('[ubdio]') and s.split()[1].lower() == 't']
 if not addresses or not min(addresses):
-    sys.exit('Cannot read p2p_dev text addresses')
+    sys.exit('Cannot read ubdio text addresses')
 
 
 def run(mode, inject=False):
     env = dict(os.environ)
-    env.pop('XDS_INJECT', None)
+    env.pop('UBDIO_INJECT', None)
     if inject:
-        env['XDS_INJECT'] = '1'
+        env['UBDIO_INJECT'] = '1'
     p = subprocess.run([binary, device, mode], env=env, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
     print(p.stdout, end='', flush=True)

@@ -13,7 +13,7 @@ from typing import Counter as CounterType, Dict, List, Tuple
 
 
 KERNEL_CRC = re.compile(
-    r"p2p: crc32 file=(\S+) length=0x([0-9a-fA-F]+) "
+    r"ubdio: crc32 file=(\S+) length=0x([0-9a-fA-F]+) "
     r"crc32=0x([0-9a-fA-F]{8})"
 )
 USER_CRC = re.compile(r"\bcrc32 0x([0-9a-fA-F]{8})\b")

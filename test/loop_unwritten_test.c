@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define PATTERN_SIZE (1U << 20)
 #define SEED_OFFSET (8U << 20)
@@ -172,10 +172,10 @@ out:
 	return err;
 }
 
-static int xds_rw(int dev_fd, unsigned int op, const char *path, unsigned long offset,
+static int ubdio_rw(int dev_fd, unsigned int op, const char *path, unsigned long offset,
 		  unsigned long cmb_va, unsigned long length)
 {
-	struct p2p_iov iov = { .addr = cmb_va, .size = length };
+	struct ubdio_uapi_iov iov = { .addr = cmb_va, .size = length };
 	struct io_parameter param = {
 		.op = op,
 		.file_name = path,
@@ -191,8 +191,8 @@ static int xds_rw(int dev_fd, unsigned int op, const char *path, unsigned long o
 	return drain_io(dev_fd);
 }
 
-/* Poison the CMB through the scratch device, XDS-read the loop range into
- * the CMB, XDS-write the result to the scratch device, and compare the
+/* Poison the CMB through the scratch device, UBDIO-read the loop range into
+ * the CMB, UBDIO-write the result to the scratch device, and compare the
  * scratch content against the expected pattern through O_DIRECT.
  */
 static int read_loop_via_scratch(int dev_fd, const char *loop_dev,
@@ -205,12 +205,12 @@ static int read_loop_via_scratch(int dev_fd, const char *loop_dev,
 
 	err = odirect_write(scratch_dev, poison, length, SEED_OFFSET);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_READ, scratch_dev, SEED_OFFSET,
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, scratch_dev, SEED_OFFSET,
 			     cmb_va, length);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_READ, loop_dev, offset, cmb_va, length);
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, loop_dev, offset, cmb_va, length);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_WRITE, scratch_dev, SCRATCH_OFFSET,
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, scratch_dev, SCRATCH_OFFSET,
 			     cmb_va, length);
 	if (err) {
 		pass(name, err, 0);
@@ -291,9 +291,9 @@ int main(int argc, char **argv)
 	fill_pattern(pattern, PATTERN_SIZE, 0x2222);
 	fill_pattern(poison, PATTERN_SIZE, 0xDEAD);
 
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0) {
-		fprintf(stderr, "new_p2p_fd failed: %d\n", dev_fd);
+		fprintf(stderr, "new_ubdio_fd failed: %d\n", dev_fd);
 		free(pattern);
 		free(poison);
 		return EXIT_FAILURE;
@@ -309,7 +309,7 @@ int main(int argc, char **argv)
 	pass("add-loop-topo", err, 0);
 
 	/* Seed the CMB with the pattern through the scratch device, then
-	 * raw XDS-write it into the unwritten extent of the backing file.
+	 * raw UBDIO-write it into the unwritten extent of the backing file.
 	 * The write bypasses the filesystem, so the extent must stay
 	 * unwritten.
 	 */
@@ -317,13 +317,13 @@ int main(int argc, char **argv)
 		err = odirect_write(scratch, pattern, PATTERN_SIZE, SEED_OFFSET);
 	pass("seed-scratch", err, 0);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_READ, scratch, SEED_OFFSET, cmb_va,
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, scratch, SEED_OFFSET, cmb_va,
 			     PATTERN_SIZE);
 	pass("seed-cmb", err, 0);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_WRITE, topology, WRITE_OFFSET, cmb_va,
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, topology, WRITE_OFFSET, cmb_va,
 			     PATTERN_SIZE);
-	pass("unwritten-xds-write", err, 0);
+	pass("unwritten-ubdio-write", err, 0);
 
 	pass("backing-still-unwritten",
 	     verify_unwritten_range(backing, WRITE_OFFSET, PATTERN_SIZE), 0);
@@ -352,7 +352,7 @@ int main(int argc, char **argv)
 	 * content is undefined by contract, so only assert completion.
 	 */
 	if (!err) {
-		int read_err = xds_rw(dev_fd, P2P_IO_READ, topology, NEVER_OFFSET,
+		int read_err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, topology, NEVER_OFFSET,
 				      cmb_va, PATTERN_SIZE);
 
 		pass("never-written-read-completes", read_err, 0);
@@ -360,7 +360,7 @@ int main(int argc, char **argv)
 
 	del_topo(dev_fd, topology);
 	del_topo(dev_fd, scratch);
-	close_p2p_fd(dev_fd);
+	close_ubdio_fd(dev_fd);
 	free(pattern);
 	free(poison);
 	if (failures) {

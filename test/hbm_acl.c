@@ -16,8 +16,8 @@ typedef int (*aclrt_free_fn)(void *);
 typedef int (*aclrt_memcpy_fn)(void *, size_t, const void *, size_t, int);
 
 enum {
-	XDS_ACL_MEMCPY_HOST_TO_DEVICE = 1,
-	XDS_ACL_MEMCPY_DEVICE_TO_HOST = 2,
+	UBDIO_ACL_MEMCPY_HOST_TO_DEVICE = 1,
+	UBDIO_ACL_MEMCPY_DEVICE_TO_HOST = 2,
 };
 
 struct acl_api {
@@ -85,7 +85,7 @@ static void acl_unload(void)
 	memset(&g_acl, 0, sizeof(g_acl));
 }
 
-int xds_hbm_alloc_with_acl(struct xds_hbm_buf *buf, int device_id, size_t size,
+int ubdio_hbm_alloc_with_acl(struct ubdio_hbm_buf *buf, int device_id, size_t size,
 			   int malloc_policy, const char *acl_path)
 {
 	void *addr = NULL;
@@ -139,13 +139,13 @@ int xds_hbm_alloc_with_acl(struct xds_hbm_buf *buf, int device_id, size_t size,
 	return 0;
 }
 
-int xds_hbm_alloc(struct xds_hbm_buf *buf, int device_id, size_t size, int malloc_policy)
+int ubdio_hbm_alloc(struct ubdio_hbm_buf *buf, int device_id, size_t size, int malloc_policy)
 {
-	return xds_hbm_alloc_with_acl(buf, device_id, size, malloc_policy,
+	return ubdio_hbm_alloc_with_acl(buf, device_id, size, malloc_policy,
 				      getenv("ASCEND_ACL_LIB"));
 }
 
-void xds_hbm_free(struct xds_hbm_buf *buf)
+void ubdio_hbm_free(struct ubdio_hbm_buf *buf)
 {
 	if (!buf || !buf->active)
 		return;
@@ -176,14 +176,14 @@ static int hbm_memcpy(void *dst, const void *src, size_t n, int kind, const char
 	return 0;
 }
 
-int xds_hbm_memcpy_d2h(void *host, const void *device, size_t n)
+int ubdio_hbm_memcpy_d2h(void *host, const void *device, size_t n)
 {
-	return hbm_memcpy(host, device, n, XDS_ACL_MEMCPY_DEVICE_TO_HOST, "D2H");
+	return hbm_memcpy(host, device, n, UBDIO_ACL_MEMCPY_DEVICE_TO_HOST, "D2H");
 }
 
-int xds_hbm_memcpy_h2d(void *device, const void *host, size_t n)
+int ubdio_hbm_memcpy_h2d(void *device, const void *host, size_t n)
 {
-	return hbm_memcpy(device, host, n, XDS_ACL_MEMCPY_HOST_TO_DEVICE, "H2D");
+	return hbm_memcpy(device, host, n, UBDIO_ACL_MEMCPY_HOST_TO_DEVICE, "H2D");
 }
 
 static int acl_set_begin(int device_id)
@@ -222,7 +222,7 @@ static void acl_set_end(int device_id)
 	acl_unload();
 }
 
-int xds_hbm_alloc_set(struct xds_hbm_set *set, int device_id, size_t size,
+int ubdio_hbm_alloc_set(struct ubdio_hbm_set *set, int device_id, size_t size,
 		      unsigned int nr, int malloc_policy)
 {
 	unsigned int i, j;
@@ -265,7 +265,7 @@ int xds_hbm_alloc_set(struct xds_hbm_set *set, int device_id, size_t size,
 	return 0;
 }
 
-void xds_hbm_free_set(struct xds_hbm_set *set)
+void ubdio_hbm_free_set(struct ubdio_hbm_set *set)
 {
 	unsigned int i;
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 
-# Bandwidth matrix: fio vs NDS (registered-mem and one-shot VA).
+# Bandwidth matrix: fio vs UBDIO (registered-mem and one-shot VA).
 #
 # Env knobs:
-#   XDS_BW_TOTAL_SIZE   aggregate NDS transfer (default 1G)
-#   XDS_BW_FIO_RUNTIME  fio measurement seconds (default 3)
-#   XDS_BW_CMB_VA       CMB VA base (default 0)
-#   XDS_BW_SKIP_BUILD   1 = skip module/bench rebuild
-#   XDS_BW_SKIP_FIO     1 = skip fio baselines
-#   XDS_BW_MEM_MODES    comma list: register,noregister (default both)
-#   XDS_BW_CASES        override case list (newline or comma separated
+#   UBDIO_BW_TOTAL_SIZE   aggregate UBDIO transfer (default 1G)
+#   UBDIO_BW_FIO_RUNTIME  fio measurement seconds (default 3)
+#   UBDIO_BW_CMB_VA       CMB VA base (default 0)
+#   UBDIO_BW_SKIP_BUILD   1 = skip module/bench rebuild
+#   UBDIO_BW_SKIP_FIO     1 = skip fio baselines
+#   UBDIO_BW_MEM_MODES    comma list: register,noregister (default both)
+#   UBDIO_BW_CASES        override case list (newline or comma separated
 #                       entries of: name|pattern|bs|qd
 #                       bs is fixed size like 32K, or range 32K-128K)
 #
@@ -22,12 +22,12 @@ set -Eeuo pipefail
 TEST_NAME=perf_bw_test
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-TOTAL_SIZE=${XDS_BW_TOTAL_SIZE:-1G}
-FIO_RUNTIME=${XDS_BW_FIO_RUNTIME:-3}
-CMB_VA=${XDS_BW_CMB_VA:-0}
-SKIP_BUILD=${XDS_BW_SKIP_BUILD:-0}
-SKIP_FIO=${XDS_BW_SKIP_FIO:-0}
-MEM_MODES=${XDS_BW_MEM_MODES:-register,noregister}
+TOTAL_SIZE=${UBDIO_BW_TOTAL_SIZE:-1G}
+FIO_RUNTIME=${UBDIO_BW_FIO_RUNTIME:-3}
+CMB_VA=${UBDIO_BW_CMB_VA:-0}
+SKIP_BUILD=${UBDIO_BW_SKIP_BUILD:-0}
+SKIP_FIO=${UBDIO_BW_SKIP_FIO:-0}
+MEM_MODES=${UBDIO_BW_MEM_MODES:-register,noregister}
 RESULTS_TSV=
 SUMMARY=
 
@@ -60,7 +60,7 @@ EOF
 
 list_cases()
 {
-	local raw=${XDS_BW_CASES:-}
+	local raw=${UBDIO_BW_CASES:-}
 	local line
 
 	if [[ -z $raw ]]; then
@@ -129,9 +129,9 @@ run_fio_case()
 	fi
 
 	log "fio $name"
-	# Drop p2p modules so fio hits the raw NVMe path.
-	rmmod p2p_dev >/dev/null 2>&1 || true
-	rmmod stub >/dev/null 2>&1 || true
+	# Drop ubdio modules so fio hits the raw NVMe path.
+	rmmod ubdio >/dev/null 2>&1 || true
+	rmmod ubdio_stub >/dev/null 2>&1 || true
 
 	out=$(fio --name="$name" --filename="$DEV1" --direct=1 \
 		--ioengine=libaio --rw="$fio_rw" $fio_bs --iodepth="$qd" \
@@ -149,14 +149,14 @@ run_fio_case()
 
 ensure_modules_loaded()
 {
-	if [[ ! -c /dev/p2p_device ]]; then
+	if [[ ! -c /dev/ubdio_device ]]; then
 		load_modules
-	elif ! lsmod | grep -q '^p2p_dev'; then
+	elif ! lsmod | grep -q '^ubdio[[:space:]]'; then
 		load_modules
 	fi
 }
 
-run_nds_case()
+run_ubdio_case()
 {
 	local name=$1 pattern=$2 bs=$3 qd=$4 mem_mode=$5
 	local args=() out mib iops reg_flag label
@@ -178,18 +178,18 @@ run_nds_case()
 	case $mem_mode in
 		register)
 			reg_flag=1
-			label="nds-reg $name"
+			label="ubdio-reg $name"
 			;;
 		noregister)
 			args+=(--no-register-mem)
 			reg_flag=0
-			label="nds-noreg $name"
+			label="ubdio-noreg $name"
 			;;
 		*) die "mem_mode $mem_mode" ;;
 	esac
 
 	log "$label"
-	out=$("$SCRIPT_DIR/nds_bw_bench" "${args[@]}" | tee /dev/stderr)
+	out=$("$SCRIPT_DIR/ubdio_bw_bench" "${args[@]}" | tee /dev/stderr)
 	mib=$(printf '%s\n' "$out" | awk '/^RESULT / {
 		for (i = 1; i <= NF; i++)
 			if ($i ~ /^mib_s=/) {
@@ -204,16 +204,16 @@ run_nds_case()
 				print $i
 			}
 	}' | tail -n1)
-	[[ -n $mib && -n $iops ]] || die "failed to parse RESULT from nds_bw_bench"
-	record nds "$name" "$pattern" "$bs" "$qd" "$mem_mode" "$mib" "$iops" \
+	[[ -n $mib && -n $iops ]] || die "failed to parse RESULT from ubdio_bw_bench"
+	record ubdio "$name" "$pattern" "$bs" "$qd" "$mem_mode" "$mib" "$iops" \
 		"total=$TOTAL_SIZE register_mem=$reg_flag"
 }
 
 build_fast()
 {
-	log "Building p2p modules + nds_bw_bench (-j$BUILD_JOBS)"
+	log "Building ubdio modules + ubdio_bw_bench (-j$BUILD_JOBS)"
 	make -C "$REPO_ROOT" -j"$BUILD_JOBS" W=1
-	make -C "$SCRIPT_DIR" -j"$BUILD_JOBS" nds_bw_bench
+	make -C "$SCRIPT_DIR" -j"$BUILD_JOBS" ubdio_bw_bench
 }
 
 write_summary()
@@ -241,7 +241,7 @@ main()
 	local case_line name pattern bs qd mode
 	local -a modes=()
 
-	init_work_dir xds-bw-matrix
+	init_work_dir ubdio-bw-matrix
 	trap cleanup EXIT
 	RESULTS_TSV=$WORK_DIR/results.tsv
 	SUMMARY=$WORK_DIR/summary.txt
@@ -252,18 +252,18 @@ main()
 	if [[ $SKIP_BUILD != 1 ]]; then
 		build_fast
 	else
-		[[ -x $SCRIPT_DIR/nds_bw_bench ]] ||
-			die "nds_bw_bench missing; unset XDS_BW_SKIP_BUILD"
+		[[ -x $SCRIPT_DIR/ubdio_bw_bench ]] ||
+			die "ubdio_bw_bench missing; unset UBDIO_BW_SKIP_BUILD"
 	fi
 	save_kernel_identity
 
 	mapfile -t modes < <(list_mem_modes)
 	(( ${#modes[@]} > 0 )) || die "no mem modes selected"
 
-	# Warm NDS path once so the first timed case is less cold.
+	# Warm UBDIO path once so the first timed case is less cold.
 	ensure_modules_loaded
-	log "warmup NDS sequential 64M register"
-	"$SCRIPT_DIR/nds_bw_bench" --topology "$DEV1" --target "$DEV1" \
+	log "warmup UBDIO sequential 64M register"
+	"$SCRIPT_DIR/ubdio_bw_bench" --topology "$DEV1" --target "$DEV1" \
 		--cmb-va "$CMB_VA" --total-size 64M --io-min 32K --io-max 32K \
 		--queue-depth 64 --sequential >/dev/null
 
@@ -271,7 +271,7 @@ main()
 		[[ -n $name ]] || continue
 		run_fio_case "$name" "$pattern" "$bs" "$qd"
 		for mode in "${modes[@]}"; do
-			run_nds_case "$name" "$pattern" "$bs" "$qd" "$mode"
+			run_ubdio_case "$name" "$pattern" "$bs" "$qd" "$mode"
 		done
 	done < <(list_cases)
 

@@ -5,15 +5,15 @@ set -Eeuo pipefail
 TEST_NAME=cq_check_test
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-readonly STRESS_SEED=${XDS_CQ_CHECK_SEED:-0x584453}
+readonly STRESS_SEED=${UBDIO_CQ_CHECK_SEED:-0x584453}
 # Bounded regression: no timed repetition and no CRC finalizers.
 readonly CQ_RACE_WORKERS=8
 readonly CQ_RACE_ITERATIONS=16
 readonly VA_GRANULARITY=$((4 << 10))
 readonly BACKING_PAGE_SIZE=$((2 << 20))
 
-if [[ ${XDS_STRESS_MODE+x} ]]; then
-	readonly STRESS_MODE=$XDS_STRESS_MODE
+if [[ ${UBDIO_STRESS_MODE+x} ]]; then
+	readonly STRESS_MODE=$UBDIO_STRESS_MODE
 else
 	readonly STRESS_MODE=raid0
 fi
@@ -24,10 +24,10 @@ validate_options()
 {
 	case $STRESS_MODE in
 		raid0 | dm | nvme) ;;
-		*) die "XDS_STRESS_MODE must be raid0, dm, or nvme" ;;
+		*) die "UBDIO_STRESS_MODE must be raid0, dm, or nvme" ;;
 	esac
 	[[ $STRESS_SEED =~ ^(0[xX][0-9a-fA-F]+|[0-9]+)$ ]] ||
-		die "XDS_CQ_CHECK_SEED must be an unsigned integer"
+		die "UBDIO_CQ_CHECK_SEED must be an unsigned integer"
 }
 
 prepare_topology()
@@ -59,8 +59,8 @@ run_cq_race_api()
 	local result="$WORK_DIR/$label.result.tsv"
 	local kernel_log="$WORK_DIR/$label.dmesg"
 	local summary="$WORK_DIR/$label.summary"
-	local get_param=/sys/module/stub/parameters/get_pa_calls
-	local put_param=/sys/module/stub/parameters/put_pa_calls
+	local get_param=/sys/module/ubdio_stub/parameters/get_pa_calls
+	local put_param=/sys/module/ubdio_stub/parameters/put_pa_calls
 	local get_before=0 put_before=0 get_after put_after
 	local status
 	local -a command common_options
@@ -78,24 +78,24 @@ run_cq_race_api()
 		get_before=$(<"$get_param")
 		put_before=$(<"$put_param")
 	fi
-	if [[ $api == nds-c ]]; then
-		command=("$SCRIPT_DIR/nds_api_test" "${common_options[@]}")
-	elif [[ $api == nds-python ]]; then
-		command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
-			"$SCRIPT_DIR/python_nds_api_test.py" "${common_options[@]}")
+	if [[ $api == ubdio-c ]]; then
+		command=("$SCRIPT_DIR/ubdio_api_test" "${common_options[@]}")
+	elif [[ $api == ubdio-python ]]; then
+		command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
+			"$SCRIPT_DIR/python_ubdio_api_test.py" "${common_options[@]}")
 	else
 		die "unsupported cq-race api '$api'"
 	fi
 
 	log "$STRESS_MODE: running $api API $memory_mode-memory $mode checks (no CRC)"
-	reset_p2p_stats
+	reset_ubdio_stats
 	dmesg -C
 	set +e
 	"${command[@]}" >"$output" 2>&1
 	status=$?
 	set -e
 	dmesg -c >"$kernel_log"
-	cat /sys/kernel/debug/p2p_device/summary >"$summary"
+	cat /sys/kernel/debug/ubdio_device/summary >"$summary"
 	cat "$output"
 	if (( status != 0 )); then
 		cat "$kernel_log" >&2
@@ -132,7 +132,7 @@ main()
 
 	(( $# == 0 )) || die "cq_check_test.sh does not accept positional arguments"
 	validate_options
-	init_work_dir "xds-cq-check-$STRESS_MODE"
+	init_work_dir "ubdio-cq-check-$STRESS_MODE"
 	trap cleanup EXIT
 
 	preflight
@@ -156,7 +156,7 @@ main()
 		--seed "$STRESS_SEED" --mode "$STRESS_MODE" --topology "$TARGET"
 	sync
 	for mode in cq-race cq-race-drain; do
-		for api in nds-c nds-python; do
+		for api in ubdio-c ubdio-python; do
 			for memory_mode in normal registered; do
 				run_cq_race_api "$mode" "$api" "$cq_workload" "$memory_mode"
 			done

@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #include "debugfs_test.h"
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define TEST_REG_ADDR 512UL
 #define TEST_REG_SIZE ((4UL << 20) - TEST_REG_ADDR)
@@ -30,7 +30,7 @@
 #define TEST_THIRD_REG_SIZE (1UL << 20)
 #define TEST_RACE_THREADS 8
 #define TEST_UNREGISTER_TIMEOUT_SEC 30
-#define MEMORY_DEBUGFS_PATH "/sys/kernel/debug/p2p_device/memory"
+#define MEMORY_DEBUGFS_PATH "/sys/kernel/debug/ubdio_device/memory"
 #define DEBUGFS_RACE_ITERATIONS 128
 #define CONCURRENT_SWAP_ITERATIONS 64
 
@@ -51,7 +51,7 @@ struct race_worker {
 
 struct unregister_worker {
 	int dev_fd;
-	struct p2p_mem_range range;
+	struct ubdio_uapi_mem_range range;
 	int result;
 };
 
@@ -74,11 +74,11 @@ static int expect(const char *operation, int actual, int expected)
 }
 
 static int submit_read(int io_fd, const char *source,
-		       struct p2p_iov *iov, unsigned int iov_nr,
+		       struct ubdio_uapi_iov *iov, unsigned int iov_nr,
 		       unsigned int flags, int mem_fd)
 {
 	struct io_parameter param = {
-		.op = P2P_IO_READ,
+		.op = UBDIO_UAPI_IO_READ,
 		.file_name = source,
 		.file_offset = 0,
 		.iov = iov,
@@ -90,10 +90,10 @@ static int submit_read(int io_fd, const char *source,
 	return rw_file(io_fd, &param);
 }
 
-static int register_ranges(int dev_fd, const struct p2p_mem_range *ranges,
+static int register_ranges(int dev_fd, const struct ubdio_uapi_mem_range *ranges,
 			   uint32_t nr)
 {
-	struct p2p_mem_register_param param = {
+	struct ubdio_uapi_mem_register_param param = {
 		.ranges = (uint64_t)(uintptr_t)ranges,
 		.nr = nr,
 	};
@@ -101,10 +101,10 @@ static int register_ranges(int dev_fd, const struct p2p_mem_range *ranges,
 	return register_mem(dev_fd, &param);
 }
 
-static int unregister_ranges(int dev_fd, const struct p2p_mem_range *ranges,
+static int unregister_ranges(int dev_fd, const struct ubdio_uapi_mem_range *ranges,
 			     uint32_t nr)
 {
-	struct p2p_mem_unregister_param param = {
+	struct ubdio_uapi_mem_unregister_param param = {
 		.ranges = (uint64_t)(uintptr_t)ranges,
 		.nr = nr,
 	};
@@ -115,7 +115,7 @@ static int unregister_ranges(int dev_fd, const struct p2p_mem_range *ranges,
 static int register_range_at(int dev_fd, unsigned long addr,
 			     unsigned long size)
 {
-	struct p2p_mem_range range = {
+	struct ubdio_uapi_mem_range range = {
 		.addr = addr,
 		.size = size,
 	};
@@ -126,7 +126,7 @@ static int register_range_at(int dev_fd, unsigned long addr,
 static int unregister_range_at(int dev_fd, unsigned long addr,
 			       unsigned long size)
 {
-	struct p2p_mem_range range = {
+	struct ubdio_uapi_mem_range range = {
 		.addr = addr,
 		.size = size,
 	};
@@ -148,7 +148,7 @@ static void *race_submit(void *argument)
 {
 	struct race_worker *worker = argument;
 	struct race_context *context = worker->context;
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = TEST_REG_ADDR + (worker->index + 32) * 512,
 		.size = 512,
 	};
@@ -159,7 +159,7 @@ static void *race_submit(void *argument)
 	pthread_mutex_unlock(&context->lock);
 
 	worker->result = submit_read(context->io_fd, context->source, &iov, 1,
-				     P2P_IO_F_REGISTERED_MEM,
+				     UBDIO_UAPI_IO_F_REGISTERED_MEM,
 				     context->mem_fd);
 	return NULL;
 }
@@ -238,65 +238,65 @@ out:
 
 static int test_validation(int dev_fd, int other_fd, const char *source)
 {
-	struct p2p_mem_range valid_range = {
+	struct ubdio_uapi_mem_range valid_range = {
 		.addr = TEST_REG_ADDR,
 		.size = TEST_REG_SIZE,
 	};
-	struct p2p_mem_range wrong_size_range = {
+	struct ubdio_uapi_mem_range wrong_size_range = {
 		.addr = TEST_REG_ADDR,
 		.size = TEST_REG_SIZE - 512,
 	};
-	struct p2p_mem_range missing_range = {
+	struct ubdio_uapi_mem_range missing_range = {
 		.addr = TEST_THIRD_REG_ADDR,
 		.size = TEST_THIRD_REG_SIZE,
 	};
-	struct p2p_mem_range zero_range = {
+	struct ubdio_uapi_mem_range zero_range = {
 		.addr = TEST_REG_ADDR,
 	};
-	struct p2p_mem_range overflow_range = {
+	struct ubdio_uapi_mem_range overflow_range = {
 		.addr = UINT64_MAX,
 		.size = 2,
 	};
-	struct p2p_mem_range overlap_ranges[2] = {
+	struct ubdio_uapi_mem_range overlap_ranges[2] = {
 		{ .addr = TEST_SECOND_REG_ADDR, .size = 4096 },
 		{ .addr = TEST_SECOND_REG_ADDR + 2048, .size = 4096 },
 	};
-	struct p2p_mem_range existing_overlap_range = {
+	struct ubdio_uapi_mem_range existing_overlap_range = {
 		.addr = TEST_REG_ADDR + 4096,
 		.size = 4096,
 	};
-	struct p2p_mem_register_param bad_register = {
+	struct ubdio_uapi_mem_register_param bad_register = {
 		.ranges = (uint64_t)(uintptr_t)&valid_range,
 		.nr = 1,
 		.reserved[0] = 1,
 	};
-	struct p2p_mem_register_param bad_register_res3 = {
+	struct ubdio_uapi_mem_register_param bad_register_res3 = {
 		.ranges = (uint64_t)(uintptr_t)&valid_range,
 		.nr = 1,
 		.reserved[3] = 1,
 	};
-	struct p2p_mem_register_param zero_register = {
+	struct ubdio_uapi_mem_register_param zero_register = {
 		.ranges = (uint64_t)(uintptr_t)&zero_range,
 		.nr = 1,
 	};
-	struct p2p_mem_register_param overflow_register = {
+	struct ubdio_uapi_mem_register_param overflow_register = {
 		.ranges = (uint64_t)(uintptr_t)&overflow_range,
 		.nr = 1,
 	};
-	struct p2p_mem_register_param overlap_register = {
+	struct ubdio_uapi_mem_register_param overlap_register = {
 		.ranges = (uint64_t)(uintptr_t)overlap_ranges,
 		.nr = 2,
 	};
-	struct p2p_mem_unregister_param bad_unregister = {
+	struct ubdio_uapi_mem_unregister_param bad_unregister = {
 		.ranges = (uint64_t)(uintptr_t)&valid_range,
 		.nr = 1,
 		.reserved[0] = 1,
 	};
-	struct p2p_iov valid = {
+	struct ubdio_uapi_iov valid = {
 		.addr = TEST_REG_ADDR,
 		.size = 512,
 	};
-	struct p2p_iov outside = {
+	struct ubdio_uapi_iov outside = {
 		.addr = TEST_REG_ADDR + TEST_REG_SIZE,
 		.size = 512,
 	};
@@ -341,37 +341,37 @@ static int test_validation(int dev_fd, int other_fd, const char *source)
 		return err;
 	err = expect("negative mem_fd",
 		     submit_read(dev_fd, source, &valid, 1,
-				 P2P_IO_F_REGISTERED_MEM, -1), -EBADF);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, -1), -EBADF);
 	if (err)
 		return err;
 	null_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
 	if (null_fd < 0)
 		return -errno;
-	err = expect("non-p2p mem_fd",
+	err = expect("non-ubdio mem_fd",
 		     submit_read(dev_fd, source, &valid, 1,
-				 P2P_IO_F_REGISTERED_MEM, null_fd), -EINVAL);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, null_fd), -EINVAL);
 	close(null_fd);
 	if (err)
 		return err;
 	err = expect("empty mem_fd",
 		     submit_read(dev_fd, source, &valid, 1,
-				 P2P_IO_F_REGISTERED_MEM, other_fd), -ENOENT);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, other_fd), -ENOENT);
 	if (err)
 		return err;
 	err = expect("unknown read flag",
 		     submit_read(dev_fd, source, &valid, 1,
-				 P2P_IO_F_MASK + 1U, dev_fd),
+				 UBDIO_UAPI_IO_F_MASK + 1U, dev_fd),
 		     -EOPNOTSUPP);
 	if (err)
 		return err;
 	err = expect("registered range bounds",
 		     submit_read(dev_fd, source, &outside, 1,
-				 P2P_IO_F_REGISTERED_MEM, dev_fd), -ERANGE);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, dev_fd), -ERANGE);
 	if (err)
 		return err;
 	err = expect("mem_fd on another io_fd",
 		     submit_read(other_fd, source, &valid, 1,
-				 P2P_IO_F_REGISTERED_MEM, dev_fd), 0);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, dev_fd), 0);
 	if (err)
 		return err;
 	err = drain_io(other_fd);
@@ -440,7 +440,7 @@ static int recv_fd(int sock)
 
 static int test_cross_process_sharing(int mem_fd, const char *source)
 {
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = TEST_REG_ADDR,
 		.size = 512,
 	};
@@ -454,7 +454,7 @@ static int test_cross_process_sharing(int mem_fd, const char *source)
 	if (child < 0)
 		return -errno;
 	if (!child) {
-		int io_fd = new_p2p_fd();
+		int io_fd = new_ubdio_fd();
 		int read_err = -1;
 		int fd0_err = -1;
 		int reg_err = 0;
@@ -462,16 +462,16 @@ static int test_cross_process_sharing(int mem_fd, const char *source)
 
 		if (io_fd >= 0) {
 			read_err = submit_read(io_fd, source, &iov, 1,
-					       P2P_IO_F_REGISTERED_MEM, mem_fd);
+					       UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd);
 			if (!read_err)
 				read_err = drain_io(io_fd);
 			if (dup2(mem_fd, 0) == 0) {
 				fd0_err = submit_read(io_fd, source, &iov, 1,
-						      P2P_IO_F_REGISTERED_MEM, 0);
+						      UBDIO_UAPI_IO_F_REGISTERED_MEM, 0);
 				if (!fd0_err)
 					fd0_err = drain_io(io_fd);
 			}
-			close_p2p_fd(io_fd);
+			close_ubdio_fd(io_fd);
 		}
 		reg_err = register_range_at(mem_fd, TEST_THIRD_REG_ADDR,
 					    TEST_THIRD_REG_SIZE);
@@ -510,13 +510,13 @@ static int test_cross_process_sharing(int mem_fd, const char *source)
 		close(sv[1]);
 		if (shared_fd < 0)
 			_exit(EXIT_FAILURE);
-		io_fd = new_p2p_fd();
+		io_fd = new_ubdio_fd();
 		if (io_fd >= 0) {
 			read_err = submit_read(io_fd, source, &iov, 1,
-					       P2P_IO_F_REGISTERED_MEM, shared_fd);
+					       UBDIO_UAPI_IO_F_REGISTERED_MEM, shared_fd);
 			if (!read_err)
 				read_err = drain_io(io_fd);
-			close_p2p_fd(io_fd);
+			close_ubdio_fd(io_fd);
 		}
 		unreg_err = unregister_primary(shared_fd);
 		close(shared_fd);
@@ -541,23 +541,23 @@ static int test_incremental_and_adjacent(int mem_fd, int io_fd,
 					 const char *source)
 {
 	/* Register adjacent range and disjoint second range incrementally. */
-	struct p2p_iov cross_reg_scatter[2] = {
+	struct ubdio_uapi_iov cross_reg_scatter[2] = {
 		{ .addr = TEST_REG_ADDR, .size = 512 },
 		{ .addr = TEST_SECOND_REG_ADDR, .size = 512 },
 	};
-	struct p2p_iov adjacent_span = {
+	struct ubdio_uapi_iov adjacent_span = {
 		.addr = TEST_ADJ_REG_ADDR - 1024,
 		.size = 2048,
 	};
-	struct p2p_iov gap_iov = {
+	struct ubdio_uapi_iov gap_iov = {
 		.addr = TEST_ADJ_REG_ADDR + TEST_ADJ_REG_SIZE - 512,
 		.size = 1024,
 	};
-	struct p2p_iov second_iov = {
+	struct ubdio_uapi_iov second_iov = {
 		.addr = TEST_SECOND_REG_ADDR,
 		.size = 512,
 	};
-	struct p2p_iov primary_iov = {
+	struct ubdio_uapi_iov primary_iov = {
 		.addr = TEST_REG_ADDR + 512,
 		.size = 512,
 	};
@@ -578,21 +578,21 @@ static int test_incremental_and_adjacent(int mem_fd, int io_fd,
 	/* Scatter across ranges registered in separate calls. */
 	err = expect("cross-registration scatter",
 		     submit_read(io_fd, source, cross_reg_scatter, 2,
-				 P2P_IO_F_REGISTERED_MEM, mem_fd), 0);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd), 0);
 	if (err)
 		goto out;
 
 	/* Single IOV straddling VA-adjacent segments from separate calls must fail with -ERANGE. */
 	err = expect("adjacent-range straddling IOV rejected",
 		     submit_read(io_fd, source, &adjacent_span, 1,
-				 P2P_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
 	if (err)
 		goto out;
 
 	/* Single IOV crossing into unmapped gap must fail with -ERANGE. */
 	err = expect("gap crossing IOV",
 		     submit_read(io_fd, source, &gap_iov, 1,
-				 P2P_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
 	if (err)
 		goto out;
 
@@ -610,13 +610,13 @@ static int test_incremental_and_adjacent(int mem_fd, int io_fd,
 
 	err = expect("removed range rejected",
 		     submit_read(io_fd, source, &second_iov, 1,
-				 P2P_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd), -ERANGE);
 	if (err)
 		goto out;
 
 	err = expect("surviving primary range",
 		     submit_read(io_fd, source, &primary_iov, 1,
-				 P2P_IO_F_REGISTERED_MEM, mem_fd), 0);
+				 UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd), 0);
 	if (err)
 		goto out;
 
@@ -636,7 +636,7 @@ out:
 
 static int test_normal_mem_fd_ignored(int dev_fd, const char *source)
 {
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = 8UL << 20,
 		.size = 512,
 	};
@@ -654,14 +654,14 @@ static int test_normal_mem_fd_ignored(int dev_fd, const char *source)
 static void *concurrent_swap_submitter(void *argument)
 {
 	struct swap_submit_context *ctx = argument;
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = TEST_REG_ADDR,
 		.size = 512,
 	};
 
 	while (!atomic_load_explicit(&ctx->stop, memory_order_relaxed)) {
 		int err = submit_read(ctx->io_fd, ctx->source, &iov, 1,
-				      P2P_IO_F_REGISTERED_MEM, ctx->mem_fd);
+				      UBDIO_UAPI_IO_F_REGISTERED_MEM, ctx->mem_fd);
 		if (err) {
 			ctx->result = err;
 			break;
@@ -717,7 +717,7 @@ static int test_concurrent_table_swap(int mem_fd, int io_fd, const char *source)
 static int test_unregister_before_drain(int mem_fd, int io_fd,
 					const char *source)
 {
-	struct p2p_iov multi_iov[] = {
+	struct ubdio_uapi_iov multi_iov[] = {
 		{ .addr = TEST_REG_ADDR, .size = 512 },
 		{ .addr = (2UL << 20) - 512, .size = 1024 },
 		{ .addr = (2UL << 20) + 512, .size = 1536 },
@@ -742,18 +742,18 @@ static int test_unregister_before_drain(int mem_fd, int io_fd,
 
 	err = submit_read(io_fd, source, multi_iov,
 			  sizeof(multi_iov) / sizeof(multi_iov[0]),
-			  P2P_IO_F_REGISTERED_MEM, mem_fd);
+			  UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd);
 	if (err)
 		return err;
 
 	for (i = 0; i < 16; i++) {
-		struct p2p_iov iov = {
+		struct ubdio_uapi_iov iov = {
 			.addr = TEST_REG_ADDR + (unsigned long)i * 512,
 			.size = 512,
 		};
 
 		err = submit_read(io_fd, source, &iov, 1,
-				  P2P_IO_F_REGISTERED_MEM, mem_fd);
+				  UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd);
 		if (err)
 			return err;
 	}
@@ -835,7 +835,7 @@ release_workers:
 
 static int test_close_inflight(const char *source)
 {
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = TEST_REG_ADDR,
 		.size = 512,
 	};
@@ -845,46 +845,46 @@ static int test_close_inflight(const char *source)
 	int err;
 
 	/* 1. mem_fd == io_fd close with in-flight I/Os (no f_count leak). */
-	same_fd = new_p2p_fd();
+	same_fd = new_ubdio_fd();
 	if (same_fd < 0)
 		return same_fd;
 	err = register_primary(same_fd);
 	if (err) {
-		close_p2p_fd(same_fd);
+		close_ubdio_fd(same_fd);
 		return err;
 	}
 	err = submit_read(same_fd, source, &iov, 1,
-			  P2P_IO_F_REGISTERED_MEM, same_fd);
-	close_p2p_fd(same_fd);
+			  UBDIO_UAPI_IO_F_REGISTERED_MEM, same_fd);
+	close_ubdio_fd(same_fd);
 	if (err)
 		return err;
 
 	/* 2. mem_fd != io_fd: close mem_fd while io_fd has in-flight I/Os. */
-	mem_fd = new_p2p_fd();
-	io_fd = new_p2p_fd();
+	mem_fd = new_ubdio_fd();
+	io_fd = new_ubdio_fd();
 	if (mem_fd < 0 || io_fd < 0) {
 		err = mem_fd < 0 ? mem_fd : io_fd;
 		if (mem_fd >= 0)
-			close_p2p_fd(mem_fd);
+			close_ubdio_fd(mem_fd);
 		if (io_fd >= 0)
-			close_p2p_fd(io_fd);
+			close_ubdio_fd(io_fd);
 		return err;
 	}
 	err = register_primary(mem_fd);
 	if (err)
 		goto out;
 	err = submit_read(io_fd, source, &iov, 1,
-			  P2P_IO_F_REGISTERED_MEM, mem_fd);
-	close_p2p_fd(mem_fd);
+			  UBDIO_UAPI_IO_F_REGISTERED_MEM, mem_fd);
+	close_ubdio_fd(mem_fd);
 	mem_fd = -1;
 	if (!err)
 		err = drain_io(io_fd);
 
 out:
 	if (mem_fd >= 0)
-		close_p2p_fd(mem_fd);
+		close_ubdio_fd(mem_fd);
 	if (io_fd >= 0)
-		close_p2p_fd(io_fd);
+		close_ubdio_fd(io_fd);
 	return err;
 }
 
@@ -919,8 +919,8 @@ int main(int argc, char **argv)
 		return EXIT_FAILURE;
 	}
 
-	dev_fd = new_p2p_fd();
-	other_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
+	other_fd = new_ubdio_fd();
 	if (dev_fd < 0 || other_fd < 0) {
 		err = dev_fd < 0 ? dev_fd : other_fd;
 		goto out;
@@ -978,9 +978,9 @@ out:
 	if (primary_registered)
 		unregister_primary(dev_fd);
 	if (other_fd >= 0)
-		close_p2p_fd(other_fd);
+		close_ubdio_fd(other_fd);
 	if (dev_fd >= 0)
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 	if (err) {
 		fprintf(stderr, "memory registration test failed: %d\n", err);
 		return EXIT_FAILURE;

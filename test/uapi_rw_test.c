@@ -12,25 +12,25 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define TEST_TOO_LARGE_IOV_SIZE ((2U << 30) + 512U)
 #define TEST_TOO_LARGE_EXTENT_SIZE (1ULL << 41)
 
-_Static_assert(sizeof(struct p2p_iov) == 16, "p2p_iov must remain a 16-byte UAPI record");
-_Static_assert(offsetof(struct p2p_iov, reserved) == 12,
-	       "p2p_iov reserved field must occupy the old padding");
-_Static_assert(sizeof(struct p2p_io_param) == 80, "p2p_io_param includes reserved[3]");
-_Static_assert(sizeof(struct p2p_io_event) == 48,
-	       "p2p_io_event matches nds_io_event: user_data + res + reserved[4]");
-_Static_assert(sizeof(((struct p2p_io_param *)0)->iov) == sizeof(uint64_t),
-	       "p2p_io_param iov address must be fixed-width");
-_Static_assert(sizeof(((struct p2p_getevents_param *)0)->events) == sizeof(uint64_t),
-	       "p2p_getevents_param events address must be fixed-width");
-_Static_assert(sizeof(struct p2p_io_batch_param) == 16,
-	       "p2p_io_batch_param must remain a 16-byte UAPI record");
-_Static_assert(offsetof(struct p2p_io_batch_param, items) == 0,
-	       "p2p_io_batch_param items must remain the first field");
+_Static_assert(sizeof(struct ubdio_uapi_iov) == 16, "ubdio_uapi_iov must remain a 16-byte UAPI record");
+_Static_assert(offsetof(struct ubdio_uapi_iov, reserved) == 12,
+	       "ubdio_uapi_iov reserved field must occupy the old padding");
+_Static_assert(sizeof(struct ubdio_uapi_io_param) == 80, "ubdio_uapi_io_param includes reserved[3]");
+_Static_assert(sizeof(struct ubdio_uapi_io_event) == 48,
+	       "ubdio_uapi_io_event matches ubdio_io_event: user_data + res + reserved[4]");
+_Static_assert(sizeof(((struct ubdio_uapi_io_param *)0)->iov) == sizeof(uint64_t),
+	       "ubdio_uapi_io_param iov address must be fixed-width");
+_Static_assert(sizeof(((struct ubdio_uapi_getevents_param *)0)->events) == sizeof(uint64_t),
+	       "ubdio_uapi_getevents_param events address must be fixed-width");
+_Static_assert(sizeof(struct ubdio_uapi_io_batch_param) == 16,
+	       "ubdio_uapi_io_batch_param must remain a 16-byte UAPI record");
+_Static_assert(offsetof(struct ubdio_uapi_io_batch_param, items) == 0,
+	       "ubdio_uapi_io_batch_param items must remain the first field");
 
 static int expect(const char *name, int actual, int expected)
 {
@@ -42,36 +42,36 @@ static int expect(const char *name, int actual, int expected)
 	return -EINVAL;
 }
 
-static int issue(int dev_fd, struct p2p_io_param *param)
+static int issue(int dev_fd, struct ubdio_uapi_io_param *param)
 {
-	struct p2p_io_batch_param batch = {
+	struct ubdio_uapi_io_batch_param batch = {
 		.nr = 1,
 		.items = (uint64_t)(uintptr_t)param,
 	};
-	int ret = ioctl(dev_fd, IOCTL_SUBMIT_IO, &batch);
+	int ret = ioctl(dev_fd, UBDIO_IOCTL_SUBMIT_IO, &batch);
 
 	if (ret < 0)
 		return -errno;
 	return ret == 1 ? 0 : -EIO;
 }
 
-static int issue_batch(int dev_fd, struct p2p_io_batch_param *batch)
+static int issue_batch(int dev_fd, struct ubdio_uapi_io_batch_param *batch)
 {
-	int ret = ioctl(dev_fd, IOCTL_SUBMIT_IO, batch);
+	int ret = ioctl(dev_fd, UBDIO_IOCTL_SUBMIT_IO, batch);
 
 	return ret < 0 ? -errno : ret;
 }
 
 static int expect_no_event(int dev_fd, const char *name)
 {
-	struct p2p_io_event event = { 0 };
-	struct p2p_getevents_param get = {
+	struct ubdio_uapi_io_event event = { 0 };
+	struct ubdio_uapi_getevents_param get = {
 		.min_nr = 1,
 		.max_nr = 1,
 		.timeout_ns = 0,
 		.events = (uint64_t)(uintptr_t)&event,
 	};
-	int ret = ioctl(dev_fd, IOCTL_GET_IO_EVENTS, &get);
+	int ret = ioctl(dev_fd, UBDIO_IOCTL_GET_IO_EVENTS, &get);
 
 	if (ret < 0)
 		return expect(name, -errno, 0);
@@ -85,12 +85,12 @@ int main(int argc, char **argv)
 		{ "help", no_argument, NULL, 'h' },
 		{ NULL, 0, NULL, 0 },
 	};
-	struct p2p_io_param *items;
-	struct p2p_io_batch_param batch = { 0 };
+	struct ubdio_uapi_io_param *items;
+	struct ubdio_uapi_io_batch_param batch = { 0 };
 	struct fiemap_extent extent = { 0 };
 	struct fiemap_extent extents[2] = { 0 };
 	struct io_parameter userspace = {};
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = 0,
 		.size = 512,
 	};
@@ -148,12 +148,12 @@ int main(int argc, char **argv)
 		goto out;
 	}
 
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0) {
 		err = dev_fd;
 		goto out;
 	}
-	items[0].op = P2P_IO_WRITE;
+	items[0].op = UBDIO_UAPI_IO_WRITE;
 	items[0].host_pid = getpid();
 	items[0].file_fd = write_fd;
 	items[0].iov = (uint64_t)(uintptr_t)&iov;
@@ -183,21 +183,21 @@ int main(int argc, char **argv)
 	if (err)
 		goto out;
 	batch.items = (uint64_t)(uintptr_t)items;
-	batch.nr = P2P_MAX_IO_NR + 1;
+	batch.nr = UBDIO_UAPI_MAX_IO_NR + 1;
 	err = expect("batch excessive count", issue_batch(dev_fd, &batch), -EINVAL);
 	if (err)
 		goto out;
 	batch.nr = 1;
 
-	items[0].op = P2P_IO_WRITE + 1;
+	items[0].op = UBDIO_UAPI_IO_WRITE + 1;
 	err = expect("unknown operation", issue(dev_fd, &items[0]), -EINVAL);
 	if (err)
 		goto out;
 	err = expect("batch item failure", issue_batch(dev_fd, &batch), -EINVAL);
 	if (err)
 		goto out;
-	items[0].op = P2P_IO_WRITE;
-	items[0].flags = P2P_IO_F_MASK << 1;
+	items[0].op = UBDIO_UAPI_IO_WRITE;
+	items[0].flags = UBDIO_UAPI_IO_F_MASK << 1;
 	err = expect("unknown flags", issue(dev_fd, &items[0]), -EOPNOTSUPP);
 	if (err)
 		goto out;
@@ -328,8 +328,8 @@ int main(int argc, char **argv)
 	 * leaves no completion event. No raw transfer is issued.
 	 */
 	items[1] = items[0];
-	items[1].op = P2P_IO_WRITE + 1;
-	items[0].op = P2P_IO_WRITE + 2;
+	items[1].op = UBDIO_UAPI_IO_WRITE + 1;
+	items[0].op = UBDIO_UAPI_IO_WRITE + 2;
 	batch.nr = 2;
 	batch.items = (uint64_t)(uintptr_t)items;
 	err = expect("batch invalid first", issue_batch(dev_fd, &batch), -EINVAL);
@@ -339,21 +339,21 @@ int main(int argc, char **argv)
 	if (err)
 		goto out;
 
-	items[0].op = P2P_IO_WRITE;
-	userspace.op = P2P_IO_WRITE + 1;
+	items[0].op = UBDIO_UAPI_IO_WRITE;
+	userspace.op = UBDIO_UAPI_IO_WRITE + 1;
 	userspace.file_name = regular_path;
 	userspace.iov = &iov;
 	userspace.iov_nr = 1;
 	err = expect("userspace unknown operation", rw_file(-1, &userspace), -EINVAL);
 	if (err)
 		goto out;
-	userspace.op = P2P_IO_WRITE;
+	userspace.op = UBDIO_UAPI_IO_WRITE;
 	userspace.host_pid = -1;
 	err = expect("userspace negative host pid", rw_file(-1, &userspace), -EINVAL);
 	if (err)
 		goto out;
 	userspace.host_pid = getpid();
-	userspace.flags = P2P_IO_F_REGISTERED_MEM;
+	userspace.flags = UBDIO_UAPI_IO_F_REGISTERED_MEM;
 	userspace.mem_fd = dev_fd;
 	err = expect("userspace registered host pid", rw_file(-1, &userspace), -EINVAL);
 	if (err)
@@ -376,7 +376,7 @@ out:
 		close(regular_fd);
 	unlink(regular_path);
 	if (dev_fd >= 0)
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 	free(items);
 	return err ? EXIT_FAILURE : EXIT_SUCCESS;
 }

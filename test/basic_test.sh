@@ -5,22 +5,22 @@ set -Eeuo pipefail
 TEST_NAME=basic_test
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-readonly BASIC_PROFILE=${XDS_BASIC_PROFILE:-quick}
+readonly BASIC_PROFILE=${UBDIO_BASIC_PROFILE:-quick}
 
 validate_basic_profile()
 {
 	case $BASIC_PROFILE in
 		quick | full) ;;
-		*) die "XDS_BASIC_PROFILE must be quick or full" ;;
+		*) die "UBDIO_BASIC_PROFILE must be quick or full" ;;
 	esac
 }
 
 basic_block_apis()
 {
 	if [[ $BASIC_PROFILE == full || $1 == direct-nsid-1 || $1 == raid0 ]]; then
-		printf '%s\n' c python nds-c nds-python
+		printf '%s\n' c python ubdio-c ubdio-python
 	else
-		printf '%s\n' c nds-c
+		printf '%s\n' c ubdio-c
 	fi
 }
 
@@ -36,9 +36,9 @@ basic_fs_sizes()
 basic_fs_apis()
 {
 	if [[ $BASIC_PROFILE == full || $1 == direct-ext4-4096 ]]; then
-		printf '%s\n' c python nds-c nds-python
+		printf '%s\n' c python ubdio-c ubdio-python
 	else
-		printf '%s\n' c nds-c
+		printf '%s\n' c ubdio-c
 	fi
 }
 
@@ -51,12 +51,12 @@ basic_fs_modes()
 	fi
 }
 
-# Map NDS APIs onto the same CMB VA windows as file_p2p c/python (phases are sequential).
+# Map UBDIO APIs onto the same CMB VA windows as file_ubdio c/python (phases are sequential).
 api_va_family()
 {
 	case $1 in
-		c | nds-c) printf 'c\n' ;;
-		python | nds-python) printf 'python\n' ;;
+		c | ubdio-c) printf 'c\n' ;;
+		python | ubdio-python) printf 'python\n' ;;
 		*) die "unsupported api '$1'" ;;
 	esac
 }
@@ -229,8 +229,8 @@ prepare_fs_files()
 run_mem_registration_case()
 {
 	local label=$1 expected_calls=$2
-	local get_param=/sys/module/stub/parameters/get_pa_calls
-	local put_param=/sys/module/stub/parameters/put_pa_calls
+	local get_param=/sys/module/ubdio_stub/parameters/get_pa_calls
+	local put_param=/sys/module/ubdio_stub/parameters/put_pa_calls
 	local get_before put_before get_after put_after
 	shift 2
 
@@ -316,7 +316,7 @@ run_logged_coverage_errors()
 	log "Raw UAPI coverage errors: $mode"
 	dmesg -C
 	set +e
-	env -u XDS_INJECT "XDS_COMPONENT=$DEV1" \
+	env -u UBDIO_INJECT "UBDIO_COMPONENT=$DEV1" \
 		"$SCRIPT_DIR/coverage_errors" "$target" "$mode" >"$output" 2>&1
 	status=$?
 	set -e
@@ -365,7 +365,7 @@ run_write_pipeline()
 		suffix=$suffix-registered
 	fi
 
-	log "$label: $api XDS read to HBM, then XDS write and O_DIRECT read-back"
+	log "$label: $api UBDIO read to HBM, then UBDIO write and O_DIRECT read-back"
 	direct_output=$(
 		"$SCRIPT_DIR/direct_io_test" --mode prepare --device "$target" \
 			--source-offset "$source_offset" \
@@ -379,7 +379,7 @@ run_write_pipeline()
 	if [[ $api == c ]]; then
 		base_command=("$SCRIPT_DIR/rw_api_test")
 	else
-		base_command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
+		base_command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
 			"$SCRIPT_DIR/python_rw_api_test.py")
 	fi
 	base_command+=(--topology "$target" --target "$target" \
@@ -391,7 +391,7 @@ run_write_pipeline()
 	read_output="$WORK_DIR/$label.$suffix.rw-read.out"
 	read_log="$WORK_DIR/$label.$suffix.rw-read.dmesg"
 	command=("${base_command[@]}" --offset "$source_offset" --op read)
-	reset_p2p_stats
+	reset_ubdio_stats
 	dmesg -C
 	"${command[@]}" >"$read_output" 2>&1 || {
 		dmesg -c >"$read_log"
@@ -402,7 +402,7 @@ run_write_pipeline()
 	dmesg -c >"$read_log"
 	cat "$read_output"
 	mapfile -t actual_crc < <(
-		sed -n 's/.*p2p: crc32 .*crc32=\(0x[0-9a-fA-F]\{8\}\).*/\1/p' \
+		sed -n 's/.*ubdio: crc32 .*crc32=\(0x[0-9a-fA-F]\{8\}\).*/\1/p' \
 			"$read_log"
 	)
 	[[ ${#actual_crc[@]} -eq 1 && ${actual_crc[0],,} == "$expected_crc" ]] ||
@@ -414,17 +414,17 @@ run_write_pipeline()
 	write_output="$WORK_DIR/$label.$suffix.rw-write.out"
 	write_log="$WORK_DIR/$label.$suffix.rw-write.dmesg"
 	command=("${base_command[@]}" --offset "$target_offset" --op write)
-	reset_p2p_stats
+	reset_ubdio_stats
 	dmesg -C
 	"${command[@]}" >"$write_output" 2>&1 || {
 		dmesg -c >"$write_log"
 		cat "$write_output" >&2
 		cat "$write_log" >&2
-		die "$label $api XDS write failed"
+		die "$label $api UBDIO write failed"
 	}
 	dmesg -c >"$write_log"
 	cat "$write_output"
-	if grep -Eq 'p2p: crc32 |PA 0x[0-9a-fA-F]+ content:' "$write_log"; then
+	if grep -Eq 'ubdio: crc32 |PA 0x[0-9a-fA-F]+ content:' "$write_log"; then
 		cat "$write_log" >&2
 		die "$label $api write emitted read-only diagnostics"
 	fi
@@ -441,7 +441,7 @@ run_write_pipeline()
 	mixed_log="$WORK_DIR/$label.$suffix.rw-mixed.dmesg"
 	command=("${base_command[@]}" --offset "$target_offset" \
 		--source-offset "$source_offset" --op mixed)
-	reset_p2p_stats
+	reset_ubdio_stats
 	dmesg -C
 	"${command[@]}" >"$mixed_output" 2>&1 || {
 		dmesg -c >"$mixed_log"
@@ -452,7 +452,7 @@ run_write_pipeline()
 	dmesg -c >"$mixed_log"
 	cat "$mixed_output"
 	mapfile -t actual_crc < <(
-		sed -n 's/.*p2p: crc32 .*crc32=\(0x[0-9a-fA-F]\{8\}\).*/\1/p' \
+		sed -n 's/.*ubdio: crc32 .*crc32=\(0x[0-9a-fA-F]\{8\}\).*/\1/p' \
 			"$mixed_log"
 	)
 	[[ ${#actual_crc[@]} -eq 1 && ${actual_crc[0],,} == "$expected_crc" ]] ||
@@ -536,9 +536,9 @@ run_ext4_sizes()
 		if [[ $label == direct && $block_size == 4096 ]]; then
 			completion_file="$MOUNT_DIR/data/completion-length.dat"
 			generate_pattern "$completion_file" $((1 << 20)) "$phase_seed"
-			log "NDS completion lengths for a 1 MiB file"
-			run_logged_rw_case "direct-ext4-4096-length.nds-c.single" \
-				"$SCRIPT_DIR/nds_api_test" --topology "$completion_file" \
+			log "UBDIO completion lengths for a 1 MiB file"
+			run_logged_rw_case "direct-ext4-4096-length.ubdio-c.single" \
+				"$SCRIPT_DIR/ubdio_api_test" --topology "$completion_file" \
 				--mode completion-length
 		fi
 		# DEV2 must be independent scratch, never a mounted DM/MD component.
@@ -571,7 +571,7 @@ test_direct_nvme()
 		run_logged_write_rejection_case c \
 			"$SCRIPT_DIR/uapi_rw_test" --target "$DEV1"
 		run_logged_write_rejection_case python env \
-			"PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
+			"PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
 			"$SCRIPT_DIR/python_rw_rejection_test.py" \
 			--regular-file "$MOUNT_DIR/python-regular-write.dat"
 	)
@@ -584,10 +584,10 @@ test_direct_nvme()
 	run_logged_mem_registration_case c 200 \
 		"$SCRIPT_DIR/mem_registration_test" --topology "$DEV1"
 	run_logged_mem_registration_case python 3 env \
-		"PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
+		"PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
 		"$SCRIPT_DIR/python_mem_registration_test.py" --topology "$DEV1"
 	log "Registered-memory CRC32"
-	for api in c python nds-c nds-python; do
+	for api in c python ubdio-c ubdio-python; do
 		manifest=$(make_registered_manifest "$api" "$DEV1" registered-mem)
 		run_mem_registration_case "$api registered CRC32" 1 \
 			run_manifest "$api" "$DEV1" queued "$manifest" \
@@ -741,7 +741,7 @@ run_cq_live_smoke()
 	local data_dir workload api label output kernel_log status
 	local -a command common_options
 
-	log "NDS live CQ smoke (workers=$cq_workers iterations=$cq_iterations)"
+	log "UBDIO live CQ smoke (workers=$cq_workers iterations=$cq_iterations)"
 	wipe_test_devices
 	mkfs.ext4 -F -q -b 4096 "$DEV1"
 	mount -o noatime "$DEV1" "$MOUNT_DIR"
@@ -753,7 +753,7 @@ run_cq_live_smoke()
 		--seed 0x584453 --mode nvme --topology "$DEV1"
 	sync
 
-	for api in nds-c nds-python; do
+	for api in ubdio-c ubdio-python; do
 		label="cq-race-drain-live-smoke.$api"
 		output="$WORK_DIR/$label.out"
 		kernel_log="$WORK_DIR/$label.dmesg"
@@ -763,11 +763,11 @@ run_cq_live_smoke()
 			--va-granularity "$va_granularity" \
 			--backing-page-size "$backing_page_size" \
 			--drain-overlap-ms 100)
-		if [[ $api == nds-c ]]; then
-			command=("$SCRIPT_DIR/nds_api_test" "${common_options[@]}")
+		if [[ $api == ubdio-c ]]; then
+			command=("$SCRIPT_DIR/ubdio_api_test" "${common_options[@]}")
 		else
-			command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
-				"$SCRIPT_DIR/python_nds_api_test.py" \
+			command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
+				"$SCRIPT_DIR/python_ubdio_api_test.py" \
 				"${common_options[@]}")
 		fi
 		log "cq-race smoke: cq-race-drain-live via $api" \
@@ -789,7 +789,7 @@ main()
 {
 	(( $# == 0 )) || die "basic_test.sh does not accept positional arguments"
 	validate_basic_profile
-	init_work_dir xds-basic-test
+	init_work_dir ubdio-basic-test
 	trap cleanup EXIT
 
 	log "Basic test profile: $BASIC_PROFILE"
@@ -798,7 +798,7 @@ main()
 	build_all
 	log "Host-only regular-write extent preparation tests"
 	"$SCRIPT_DIR/prepare_extents_test"
-	"$SCRIPT_DIR/nds_file_prepare_test"
+	"$SCRIPT_DIR/ubdio_file_prepare_test"
 	log "Checking topology discovery without target device nodes"
 	"$SCRIPT_DIR/topo_devt_test"
 	crc_self_test
@@ -807,11 +807,11 @@ main()
 	run_coverage_errors
 	log "Topology delete API"
 	"$SCRIPT_DIR/topo_test" --topology "$DEV1"
-	log "NDS rejection coverage"
-	run_logged_rw_case "nds-rejection.nds-c.rejection" \
-		"$SCRIPT_DIR/nds_api_test" --topology "$DEV1" --mode reject
-	env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
-		"$SCRIPT_DIR/python_nds_api_test.py" --topology "$DEV1" --mode reject
+	log "UBDIO rejection coverage"
+	run_logged_rw_case "ubdio-rejection.ubdio-c.rejection" \
+		"$SCRIPT_DIR/ubdio_api_test" --topology "$DEV1" --mode reject
+	env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
+		"$SCRIPT_DIR/python_ubdio_api_test.py" --topology "$DEV1" --mode reject
 	# Fixed CQ accounting has its own bounded suite; timed live pressure
 	# remains available in the full profile and cq_race_test.sh.
 	if [[ $BASIC_PROFILE == full ]]; then
@@ -827,7 +827,7 @@ main()
 	test_raid0_same_namespace
 	test_loop
 	test_loop_unwritten_readback
-	log "All XDS C, Python, and NDS API tests passed"
+	log "All UBDIO C, Python, and UBDIO API tests passed"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

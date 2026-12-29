@@ -1,0 +1,7 @@
+__pycache__/
+build/
+file_ubdio*.so
+ubdio*.so
+libfile_ubdio.so
+libubdio.so*
+/ubdio_example

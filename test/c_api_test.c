@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define STRESS_KIB (1UL << 10)
 #define STRESS_MIN_LENGTH (4UL << 10)
@@ -411,12 +411,12 @@ static int load_stress_manifest(const char *path,
 static int submit_case(int dev_fd, struct test_case *test,
 		       unsigned int flags, int mem_fd)
 {
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = test->cmb_va,
 		.size = test->length,
 	};
 	struct io_parameter param = {
-		.op = P2P_IO_READ,
+		.op = UBDIO_UAPI_IO_READ,
 		.file_name = test->path,
 		.file_offset = test->file_offset,
 		.iov = &iov,
@@ -726,12 +726,12 @@ static int validate_stress_round(struct stress_context *context,
 static int submit_stress_case(int dev_fd, struct stress_case *test,
 			      unsigned int flags, int mem_fd)
 {
-	struct p2p_iov iov = {
+	struct ubdio_uapi_iov iov = {
 		.addr = test->cmb_va,
 		.size = test->length,
 	};
 	struct io_parameter param = {
-		.op = P2P_IO_READ,
+		.op = UBDIO_UAPI_IO_READ,
 		.file_name = test->path,
 		.file_offset = test->file_offset,
 		.iov = &iov,
@@ -770,9 +770,9 @@ static void *stress_thread_worker(void *argument)
 	}
 	pthread_mutex_unlock(&context->gate.lock);
 
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0)
-		stress_fail(context, dev_fd, "new_p2p_fd", worker_id);
+		stress_fail(context, dev_fd, "new_ubdio_fd", worker_id);
 	else {
 		context->fds[worker_id] = dev_fd;
 		err = add_topo(dev_fd, context->topology);
@@ -843,7 +843,7 @@ static void *stress_thread_worker(void *argument)
 	}
 
 	if (dev_fd >= 0)
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 	return NULL;
 }
 
@@ -964,7 +964,7 @@ static int run_stress(const char *topology, struct stress_case *tests,
 	    backing_page_size % granularity)
 		return -EINVAL;
 	if (registered_mem) {
-		context.registration_fd = new_p2p_fd();
+		context.registration_fd = new_ubdio_fd();
 		if (context.registration_fd < 0) {
 			err = context.registration_fd;
 			goto out;
@@ -973,7 +973,7 @@ static int run_stress(const char *topology, struct stress_case *tests,
 		if (err)
 			goto out;
 		context.mem_registered = true;
-		context.flags = P2P_IO_F_REGISTERED_MEM;
+		context.flags = UBDIO_UAPI_IO_F_REGISTERED_MEM;
 	}
 	err = prepare_stress_matrix(tests, count, workers, iterations,
 				    &context.matrix);
@@ -1038,7 +1038,7 @@ out:
 			err = unregister_err;
 	}
 	if (context.registration_fd >= 0)
-		close_p2p_fd(context.registration_fd);
+		close_ubdio_fd(context.registration_fd);
 	if (barrier_initialized)
 		pthread_barrier_destroy(&context.phase);
 	free(threads);
@@ -1054,11 +1054,11 @@ out:
 
 static int register_memory(int dev_fd, uint64_t addr, uint64_t size)
 {
-	struct p2p_mem_range range = {
+	struct ubdio_uapi_mem_range range = {
 		.addr = addr,
 		.size = size,
 	};
-	struct p2p_mem_register_param param = {
+	struct ubdio_uapi_mem_register_param param = {
 		.ranges = (uint64_t)(uintptr_t)&range,
 		.nr = 1,
 	};
@@ -1068,11 +1068,11 @@ static int register_memory(int dev_fd, uint64_t addr, uint64_t size)
 
 static int unregister_memory(int dev_fd, uint64_t addr, uint64_t size)
 {
-	struct p2p_mem_range range = {
+	struct ubdio_uapi_mem_range range = {
 		.addr = addr,
 		.size = size,
 	};
-	struct p2p_mem_unregister_param param = {
+	struct ubdio_uapi_mem_unregister_param param = {
 		.ranges = (uint64_t)(uintptr_t)&range,
 		.nr = 1,
 	};
@@ -1262,10 +1262,10 @@ int main(int argc, char **argv)
 		fprintf(stderr, "load manifest failed: %s\n", strerror(-err));
 		return EXIT_FAILURE;
 	}
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0) {
 		err = dev_fd;
-		fprintf(stderr, "new_p2p_fd failed: %s\n", strerror(-err));
+		fprintf(stderr, "new_ubdio_fd failed: %s\n", strerror(-err));
 		goto out;
 	}
 	err = add_topo(dev_fd, topology);
@@ -1275,7 +1275,7 @@ int main(int argc, char **argv)
 		goto out;
 	}
 	if (registered_mem) {
-		registration_fd = new_p2p_fd();
+		registration_fd = new_ubdio_fd();
 		if (registration_fd < 0) {
 			err = registration_fd;
 			fprintf(stderr, "new registration fd failed: %s\n",
@@ -1295,17 +1295,17 @@ int main(int argc, char **argv)
 	switch (mode) {
 	case MODE_SINGLE:
 		err = run_single(dev_fd, tests, count,
-				 registered_mem ? P2P_IO_F_REGISTERED_MEM : 0,
+				 registered_mem ? UBDIO_UAPI_IO_F_REGISTERED_MEM : 0,
 				 registration_fd);
 		break;
 	case MODE_QUEUED:
 		err = run_queued(dev_fd, tests, count,
-				 registered_mem ? P2P_IO_F_REGISTERED_MEM : 0,
+				 registered_mem ? UBDIO_UAPI_IO_F_REGISTERED_MEM : 0,
 				 registration_fd);
 		break;
 	case MODE_THREADED:
 		err = run_threaded(dev_fd, tests, count,
-				   registered_mem ? P2P_IO_F_REGISTERED_MEM : 0,
+				   registered_mem ? UBDIO_UAPI_IO_F_REGISTERED_MEM : 0,
 				   registration_fd);
 		break;
 	case MODE_STRESS:
@@ -1330,9 +1330,9 @@ out:
 			err = unregister_err;
 	}
 	if (registration_fd >= 0)
-		close_p2p_fd(registration_fd);
+		close_ubdio_fd(registration_fd);
 	if (dev_fd >= 0)
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 	free_cases(tests, count);
 	return err ? EXIT_FAILURE : EXIT_SUCCESS;
 

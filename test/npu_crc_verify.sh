@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Physical Ascend: NDS PREAD CRC correctness via nds_crc_verify (HBM → host D2H).
+# Physical Ascend: UBDIO PREAD CRC correctness via ubdio_crc_verify (HBM → host D2H).
 #
 # No VM helpers / common.sh / stub CMB. Requires:
-#   - p2p_dev already loaded
+#   - ubdio already loaded
 #   - Ascend ACL env sourced (set_env.sh)
 #   - topology block device + writable --data-dir on the target FS
 #
@@ -11,14 +11,14 @@
 # offset × mem-mode, solo then concurrent. After each case group the files are
 # regenerated with a new seed to avoid NVMe read-cache reuse.
 #
-# Kernel P2P_MIN_PAGE_SIZE is 64KiB, but Ascend needs a ≥2MiB P2P-huge HBM
-# window (acl policy HUGE_FIRST_P2P=3). register_mem can still test short I/Os
+# Kernel UBDIO_MIN_PAGE_SIZE is 64KiB, but Ascend needs a ≥2MiB P2P-huge HBM
+# window (acl policy HUGE_FIRST_UBDIO=3). register_mem can still test short I/Os
 # (e.g. 4K) inside that window; noregister skips lengths < 2M.
 #
 # Usage:
 #   source /usr/local/Ascend/ascend-toolkit/set_env.sh
 #   sudo -E ./test/npu_crc_verify.sh \
-#     --topology /dev/nvme0n1 --data-dir /mnt/data/xds-crc \
+#     --topology /dev/nvme0n1 --data-dir /mnt/data/ubdio-crc \
 #     --npu-devices 0,1,2,3
 #
 # Outputs:
@@ -28,7 +28,7 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-VERIFY=${NPU_CRC_VERIFY:-$SCRIPT_DIR/nds_crc_verify}
+VERIFY=${NPU_CRC_VERIFY:-$SCRIPT_DIR/ubdio_crc_verify}
 PATTERN_GEN=$SCRIPT_DIR/generate_pattern.py
 
 TOPOLOGY=
@@ -37,7 +37,7 @@ NPU_DEVICES=
 FILE_SIZE=64M
 LENGTH_LIST=64K,128K,1M,2M
 MEM_MODE=register,noregister
-# Default matches nds_crc_verify HUGE_FIRST_P2P
+# Default matches ubdio_crc_verify HUGE_FIRST_UBDIO
 ACL_POLICY=3
 OUTDIR=
 SKIP_BUILD=0
@@ -55,7 +55,7 @@ usage()
 Usage: npu_crc_verify.sh --topology DEV --data-dir DIR --npu-devices IDS [options]
 
 Required:
-  --topology DEV          NDS topology block device
+  --topology DEV          UBDIO topology block device
   --data-dir DIR          directory for per-NPU patterned files
   --npu-devices LIST      comma list of NPU ids (e.g. 0,1,2,3)
 
@@ -64,12 +64,12 @@ Options:
   --length-list LIST      transfer lengths (default: 64K,128K,1M,2M)
   --mem-mode LIST         register,noregister (default: both)
                           note: noregister skips lengths < 2M (Ascend huge pages)
-  --acl-policy N          aclrt malloc policy (default: 3 = HUGE_FIRST_P2P)
+  --acl-policy N          aclrt malloc policy (default: 3 = HUGE_FIRST_UBDIO)
   --outdir DIR            results directory (default: ./npu-crc-results-<timestamp>)
-  --skip-build            do not rebuild nds_crc_verify
+  --skip-build            do not rebuild ubdio_crc_verify
   -h, --help              show this help
 
-Env overrides: ASCEND_ACL_LIB, NPU_CRC_VERIFY (path to nds_crc_verify binary).
+Env overrides: ASCEND_ACL_LIB, NPU_CRC_VERIFY (path to ubdio_crc_verify binary).
 EOF
 }
 
@@ -105,9 +105,9 @@ build_verify()
 	[[ $SKIP_BUILD == 1 ]] && return 0
 	# Always rebuild so machines do not keep an old binary that still
 	# registers 4K windows (invalid page size 4096).
-	log "Building nds_crc_verify"
-	make -C "$SCRIPT_DIR" nds_crc_verify
-	VERIFY=$SCRIPT_DIR/nds_crc_verify
+	log "Building ubdio_crc_verify"
+	make -C "$SCRIPT_DIR" ubdio_crc_verify
+	VERIFY=$SCRIPT_DIR/ubdio_crc_verify
 }
 
 prepare_pattern_files()
@@ -261,7 +261,7 @@ run_concurrent_case()
 write_summary()
 {
 	{
-		printf 'Physical NPU NDS CRC verify (nds_crc_verify D2H)\n'
+		printf 'Physical NPU UBDIO CRC verify (ubdio_crc_verify D2H)\n'
 		printf 'topology=%s data_dir=%s file_size=%s\n' \
 			"$TOPOLOGY" "$DATA_DIR" "$FILE_SIZE"
 		printf 'npus=%s lengths=%s mem=%s fails=%s\n\n' \
@@ -299,7 +299,7 @@ main()
 	[[ -n $NPU_DEVICES ]] || die "missing --npu-devices"
 	[[ -b $TOPOLOGY || -c $TOPOLOGY ]] || \
 		die "topology $TOPOLOGY is not a block/char device"
-	[[ -c /dev/p2p_device ]] || die "/dev/p2p_device missing; load p2p_dev first"
+	[[ -c /dev/ubdio_device ]] || die "/dev/ubdio_device missing; load ubdio first"
 	[[ -n ${ASCEND_ACL_LIB:-} || -n ${ASCEND_HOME:-} || -n ${ASCEND_AICPU_PATH:-} || -n ${LD_LIBRARY_PATH:-} ]] || \
 		log "warning: Ascend env vars not obvious; source set_env.sh and use sudo -E"
 
@@ -310,7 +310,7 @@ main()
 	printf 'mode\tnpu\tmem\tlength\toffset\tok\tnote\n' >"$OUTDIR/results.tsv"
 
 	build_verify
-	[[ -x $VERIFY ]] || die "nds_crc_verify not found at $VERIFY"
+	[[ -x $VERIFY ]] || die "ubdio_crc_verify not found at $VERIFY"
 
 	prepare_pattern_files "$seed_round"
 	seed_round=$((seed_round + 1))

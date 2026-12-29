@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <linux/fs.h>
-#include "../p2p_dev_uapi.h"
+#include "../ubdio_dev_uapi.h"
 
 #define PTR(p) ((uint64_t)(uintptr_t)(p))
 static int failures;
@@ -34,35 +34,35 @@ static void check_either(const char *name, int got, int want, int alternate)
 }
 static void mark(int enabled)
 {
-	if (getenv("XDS_INJECT")) {
+	if (getenv("UBDIO_INJECT")) {
 		int fd = open("/proc/self/make-it-fail", O_WRONLY);
 		if (fd < 0 || write(fd, enabled ? "1" : "0", 1) != 1) exit(2);
 		close(fd);
 	}
 }
-static int read_one(int fd, struct p2p_io_param *io)
+static int read_one(int fd, struct ubdio_uapi_io_param *io)
 {
-	struct p2p_io_batch_param batch = { .items = PTR(io), .nr = 1 };
-	struct p2p_io_event event = {0};
-	struct p2p_getevents_param events = {
+	struct ubdio_uapi_io_batch_param batch = { .items = PTR(io), .nr = 1 };
+	struct ubdio_uapi_io_event event = {0};
+	struct ubdio_uapi_getevents_param events = {
 		.min_nr = 1, .max_nr = 1, .timeout_ns = 2000000000,
 		.events = PTR(&event),
 	};
-	int ret = call(fd, IOCTL_SUBMIT_IO, &batch);
+	int ret = call(fd, UBDIO_IOCTL_SUBMIT_IO, &batch);
 	if (ret != 1) return ret < 0 ? ret : -EPROTO;
-	ret = call(fd, IOCTL_GET_IO_EVENTS, &events);
+	ret = call(fd, UBDIO_IOCTL_GET_IO_EVENTS, &events);
 	if (ret != 1) return ret < 0 ? ret : -ETIMEDOUT;
 	if (event.res < 0) return event.res;
 	return event.res == 512 ? 0 : -EPROTO;
 }
 int main(int argc, char **argv)
 {
-	struct { struct topo_user_cfg cfg; struct topo_user_bdev bdev; } topo = {0};
-	struct p2p_mem_range mem_range = { .size = 4096 };
-	struct p2p_mem_register_param mem = { .ranges = PTR(&mem_range), .nr = 1 };
-	struct p2p_iov iov = { .size = 512 };
+	struct { struct ubdio_uapi_topo_cfg cfg; struct ubdio_uapi_topo_bdev bdev; } topo = {0};
+	struct ubdio_uapi_mem_range mem_range = { .size = 4096 };
+	struct ubdio_uapi_mem_register_param mem = { .ranges = PTR(&mem_range), .nr = 1 };
+	struct ubdio_uapi_iov iov = { .size = 512 };
 	struct fiemap_extent ext = { .fe_length = 512 };
-	struct p2p_io_param io = { .host_pid = getpid(), .iov = PTR(&iov),
+	struct ubdio_uapi_io_param io = { .host_pid = getpid(), .iov = PTR(&iov),
 		.iov_nr = 1, .ext_nr = 1, .extents = PTR(&ext) };
 	struct stat st;
 	uint64_t bytes;
@@ -77,7 +77,7 @@ int main(int argc, char **argv)
 	topo.cfg.nr_devs = 1;
 	topo.bdev.size_sector = bytes / 512;
 	if (!strcmp(argv[2], "open")) mark(1);
-	fd = open("/dev/p2p_device", O_RDWR);
+	fd = open("/dev/ubdio_device", O_RDWR);
 	if (!strcmp(argv[2], "open")) { ret = fd < 0 ? -errno : 0; mark(0); goto result; }
 	if (fd < 0) return 2;
 	if (!strcmp(argv[2], "easy")) {
@@ -90,7 +90,7 @@ int main(int argc, char **argv)
 		check("closed target fd", read_one(fd, &io), -EBADF);
 		io.file_fd = target;
 		check("missing topology", read_one(fd, &io), -ENODEV);
-		int tmp = memfd_create("xds-coverage", 0);
+		int tmp = memfd_create("ubdio-coverage", 0);
 		if (tmp < 0) return 2;
 		io.file_fd = tmp;
 		check("RAM file has no block device", read_one(fd, &io), -EOPNOTSUPP);
@@ -100,51 +100,51 @@ int main(int argc, char **argv)
 		if (map == MAP_FAILED) return 2;
 		memcpy(map + page - sizeof(topo.cfg), &topo.cfg, sizeof(topo.cfg));
 		if (mprotect(map + page, page, PROT_NONE)) return 2;
-		check("topology header only", call(fd, IOCTL_ADD_TOPO, map + page - sizeof(topo.cfg)), -EFAULT);
+		check("topology header only", call(fd, UBDIO_IOCTL_ADD_TOPO, map + page - sizeof(topo.cfg)), -EFAULT);
 		memcpy(map, &mem, sizeof(mem));
 		if (mprotect(map, page, PROT_NONE)) return 2;
-		check("register unreadable param", call(fd, IOCTL_REGISTER_MEM, map), -EFAULT);
+		check("register unreadable param", call(fd, UBDIO_IOCTL_REGISTER_MEM, map), -EFAULT);
 		munmap(map, page * 2);
 		topo.cfg.top_dev = 0;
-		check("missing top device", call(fd, IOCTL_ADD_TOPO, &topo), -ENXIO);
+		check("missing top device", call(fd, UBDIO_IOCTL_ADD_TOPO, &topo), -ENXIO);
 		topo.cfg.top_dev = st.st_rdev;
 		strcpy(topo.cfg.name, "linear");
 		topo.bdev.dev_id = 0;
-		check("wrong topology backend", call(fd, IOCTL_ADD_TOPO, &topo), -EOPNOTSUPP);
+		check("wrong topology backend", call(fd, UBDIO_IOCTL_ADD_TOPO, &topo), -EOPNOTSUPP);
 		strcpy(topo.cfg.name, "nvme");
 		topo.bdev.dev_id = 0;
-		check("missing component", call(fd, IOCTL_ADD_TOPO, &topo), -ENXIO);
+		check("missing component", call(fd, UBDIO_IOCTL_ADD_TOPO, &topo), -ENXIO);
 		topo.bdev.dev_id = st.st_rdev;
 	}
 	if (!strcmp(argv[2], "register")) {
-		mark(1); ret = call(fd, IOCTL_REGISTER_MEM, &mem); mark(0);
+		mark(1); ret = call(fd, UBDIO_IOCTL_REGISTER_MEM, &mem); mark(0);
 		if (!ret) {
-			struct p2p_mem_unregister_param unreg = { .ranges = mem.ranges, .nr = mem.nr };
-			check("unregister", call(fd, IOCTL_UNREGISTER_MEM, &unreg), 0);
+			struct ubdio_uapi_mem_unregister_param unreg = { .ranges = mem.ranges, .nr = mem.nr };
+			check("unregister", call(fd, UBDIO_IOCTL_UNREGISTER_MEM, &unreg), 0);
 		}
 		goto result;
 	}
 	if (!strcmp(argv[2], "range")) {
-		if (!getenv("XDS_COMPONENT") || stat(getenv("XDS_COMPONENT"), &st)) return 2;
+		if (!getenv("UBDIO_COMPONENT") || stat(getenv("UBDIO_COMPONENT"), &st)) return 2;
 		strcpy(topo.cfg.name, "linear");
 		topo.bdev.dev_id = st.st_rdev;
 	}
 	if (!strcmp(argv[2], "topo")) mark(1);
-	ret = call(fd, IOCTL_ADD_TOPO, &topo);
+	ret = call(fd, UBDIO_IOCTL_ADD_TOPO, &topo);
 	if (!strcmp(argv[2], "topo")) { mark(0); goto result; }
 	if (ret) { check("topology setup", ret, 0); goto result; }
 	if (!strcmp(argv[2], "rio")) {
-		ret = call(fd, IOCTL_REGISTER_MEM, &mem);
+		ret = call(fd, UBDIO_IOCTL_REGISTER_MEM, &mem);
 		if (ret) return 2;
-		io.host_pid = 0; io.flags = P2P_IO_F_REGISTERED_MEM;
+		io.host_pid = 0; io.flags = UBDIO_UAPI_IO_F_REGISTERED_MEM;
 		io.mem_fd = fd;
 	}
 	if (!strcmp(argv[2], "io") || !strcmp(argv[2], "rio")) mark(1);
 	ret = read_one(fd, &io);
 	mark(0);
 	if (!strcmp(argv[2], "rio")) {
-		struct p2p_mem_unregister_param unreg = { .ranges = mem.ranges, .nr = mem.nr };
-		check("unregister after I/O", call(fd, IOCTL_UNREGISTER_MEM, &unreg), 0);
+		struct ubdio_uapi_mem_unregister_param unreg = { .ranges = mem.ranges, .nr = mem.nr };
+		check("unregister after I/O", call(fd, UBDIO_IOCTL_UNREGISTER_MEM, &unreg), 0);
 	}
 	if (!strcmp(argv[2], "easy")) {
 		check("recovery read", ret, 0);
@@ -159,16 +159,16 @@ int main(int argc, char **argv)
 		check("linear mapping rejection", read_one(fd, &io), -EINVAL);
 		ext.fe_physical = 0;
 		check("linear recovery", read_one(fd, &io), 0);
-		struct p2p_io_batch_param batch = { .items = PTR(&io), .nr = 1 };
+		struct ubdio_uapi_io_batch_param batch = { .items = PTR(&io), .nr = 1 };
 		ext.fe_physical = bytes;
-		check("submit for drain", call(fd, IOCTL_SUBMIT_IO, &batch), 1);
-		check("drain reports issue error", call(fd, IOCTL_DRAIN_IO, NULL), -EINVAL);
-		check("leave error event for close", call(fd, IOCTL_SUBMIT_IO, &batch), 1);
+		check("submit for drain", call(fd, UBDIO_IOCTL_SUBMIT_IO, &batch), 1);
+		check("drain reports issue error", call(fd, UBDIO_IOCTL_DRAIN_IO, NULL), -EINVAL);
+		check("leave error event for close", call(fd, UBDIO_IOCTL_SUBMIT_IO, &batch), 1);
 	}
 result:
 	printf("RESULT %d\n", ret);
 	if (fd >= 0) close(fd);
 	close(target);
 	return failures || (ret != 0 && ret != -ENOMEM && ret != -EIO &&
-		!(getenv("XDS_INJECT") && ret == -EOPNOTSUPP));
+		!(getenv("UBDIO_INJECT") && ret == -EOPNOTSUPP));
 }

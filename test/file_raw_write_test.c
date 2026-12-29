@@ -13,7 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define PATTERN_SIZE (1U << 20)
 #define SEED_OFFSET (8U << 20)
@@ -220,7 +220,7 @@ out:
 }
 
 /* Independent oracle: read each FIEMAP mapping directly from the filesystem
- * block device. Do not reuse the library extent preparation or XDS read path.
+ * block device. Do not reuse the library extent preparation or UBDIO read path.
  */
 static int verify_raw(const char *path, const unsigned char *expected, size_t length)
 {
@@ -277,10 +277,10 @@ out:
 	return err;
 }
 
-static int xds_rw(int dev_fd, unsigned int op, const char *path, unsigned long offset,
+static int ubdio_rw(int dev_fd, unsigned int op, const char *path, unsigned long offset,
 		  unsigned long cmb_va, unsigned long length)
 {
-	struct p2p_iov iov = { .addr = cmb_va, .size = length };
+	struct ubdio_uapi_iov iov = { .addr = cmb_va, .size = length };
 	struct io_parameter param = {
 		.op = op,
 		.file_name = path,
@@ -288,7 +288,7 @@ static int xds_rw(int dev_fd, unsigned int op, const char *path, unsigned long o
 		.iov = &iov,
 		.iov_nr = 1,
 		.host_pid = registered_mem_fd >= 0 ? 0 : getpid(),
-		.flags = registered_mem_fd >= 0 ? P2P_IO_F_REGISTERED_MEM : 0,
+		.flags = registered_mem_fd >= 0 ? UBDIO_UAPI_IO_F_REGISTERED_MEM : 0,
 		.mem_fd = registered_mem_fd,
 	};
 	int err = rw_file(dev_fd, &param);
@@ -305,14 +305,14 @@ static int seed_cmb(int dev_fd, const char *target, unsigned long cmb_va,
 
 	if (err)
 		return err;
-	return xds_rw(dev_fd, P2P_IO_READ, target, SEED_OFFSET, cmb_va, length);
+	return ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, target, SEED_OFFSET, cmb_va, length);
 }
 
-/* CMB is not host-visible: poison CMB and scratch, XDS-read the file into
- * CMB, XDS-write CMB to scratch, then O_DIRECT-compare scratch against the
+/* CMB is not host-visible: poison CMB and scratch, UBDIO-read the file into
+ * CMB, UBDIO-write CMB to scratch, then O_DIRECT-compare scratch against the
  * expected pattern. Also records FIEMAP physical state of the file range.
  */
-static void verify_via_xds(int dev_fd, const char *file_path, const char *scratch_dev,
+static void verify_via_ubdio(int dev_fd, const char *file_path, const char *scratch_dev,
 			   unsigned long cmb_va, const unsigned char *pattern, size_t length,
 			   const char *name)
 {
@@ -346,9 +346,9 @@ static void verify_via_xds(int dev_fd, const char *file_path, const char *scratc
 	if (!err)
 		err = odirect_write(scratch_dev, poison, length, SCRATCH_OFFSET);
 	if (!err) {
-		err = xds_rw(dev_fd, P2P_IO_READ, file_path, 0, cmb_va, length);
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, file_path, 0, cmb_va, length);
 		if (!err)
-			err = xds_rw(dev_fd, P2P_IO_WRITE, scratch_dev, SCRATCH_OFFSET, cmb_va,
+			err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, scratch_dev, SCRATCH_OFFSET, cmb_va,
 				     length);
 	}
 	if (!err)
@@ -371,7 +371,7 @@ static void test_sparse_roundtrip(int dev_fd, const char *dir, const char *targe
 	int fd;
 	int err;
 
-	snprintf(path, sizeof(path), "%s/xds-%s-write.dat", dir, kind);
+	snprintf(path, sizeof(path), "%s/ubdio-%s-write.dat", dir, kind);
 	unlink(path);
 	fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
 	if (fd < 0) {
@@ -402,8 +402,8 @@ static void test_sparse_roundtrip(int dev_fd, const char *dir, const char *targe
 	err = seed_cmb(dev_fd, target, cmb_va, pattern, PATTERN_SIZE);
 	pass_file_case(kind, "seed-cmb", err, 0);
 	if (!err) {
-		err = xds_rw(dev_fd, P2P_IO_WRITE, path, 0, cmb_va, PATTERN_SIZE);
-		pass_file_case(kind, "xds-write", err, 0);
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, path, 0, cmb_va, PATTERN_SIZE);
+		pass_file_case(kind, "ubdio-write", err, 0);
 		if (!err) {
 			err = stat(path, &st) ? -errno : 0;
 			pass_file_case(kind, "final-stat", err, 0);
@@ -412,8 +412,8 @@ static void test_sparse_roundtrip(int dev_fd, const char *dir, const char *targe
 		}
 	}
 	if (!err) {
-		snprintf(readback_case, sizeof(readback_case), "%s-xds-readback", kind);
-		verify_via_xds(dev_fd, path, target, cmb_va, pattern, PATTERN_SIZE, readback_case);
+		snprintf(readback_case, sizeof(readback_case), "%s-ubdio-readback", kind);
+		verify_via_ubdio(dev_fd, path, target, cmb_va, pattern, PATTERN_SIZE, readback_case);
 		pass_file_case(kind, "final-unwritten", verify_unwritten(path, PATTERN_SIZE), 0);
 	}
 
@@ -431,7 +431,7 @@ static void test_unwritten_roundtrip(int dev_fd, const char *dir, const char *ta
 	int err;
 	struct extent_info ex = { 0 };
 
-	snprintf(path, sizeof(path), "%s/xds-unwritten.dat", dir);
+	snprintf(path, sizeof(path), "%s/ubdio-unwritten.dat", dir);
 	unlink(path);
 	fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
 	if (fd < 0) {
@@ -461,12 +461,12 @@ static void test_unwritten_roundtrip(int dev_fd, const char *dir, const char *ta
 	pass("unwritten-seed-cmb", err, 0);
 
 	if (!err) {
-		err = xds_rw(dev_fd, P2P_IO_WRITE, path, 0, cmb_va, PATTERN_SIZE);
-		pass("unwritten-xds-write", err, 0);
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, path, 0, cmb_va, PATTERN_SIZE);
+		pass("unwritten-ubdio-write", err, 0);
 	}
 	if (!err)
-		verify_via_xds(dev_fd, path, target, cmb_va, pattern, PATTERN_SIZE,
-			       "unwritten-xds-readback");
+		verify_via_ubdio(dev_fd, path, target, cmb_va, pattern, PATTERN_SIZE,
+			       "unwritten-ubdio-readback");
 
 	err = query_fiemap(path, 0, PATTERN_SIZE, &ex);
 	pass("unwritten-post-mapped", err > 0 ? 0 : -ENODATA, 0);
@@ -488,7 +488,7 @@ static void test_fragmented_write(int dev_fd, const char *dir, const char *targe
 	int fd;
 	int err;
 
-	snprintf(path, sizeof(path), "%s/xds-frag-write.dat", dir);
+	snprintf(path, sizeof(path), "%s/ubdio-frag-write.dat", dir);
 	unlink(path);
 	fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
 	if (fd < 0) {
@@ -526,11 +526,11 @@ static void test_fragmented_write(int dev_fd, const char *dir, const char *targe
 	err = seed_cmb(dev_fd, target, cmb_va, pattern, span);
 	pass("frag-seed-cmb", err, 0);
 	if (!err) {
-		err = xds_rw(dev_fd, P2P_IO_WRITE, path, 0, cmb_va, span);
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, path, 0, cmb_va, span);
 		pass("frag-multi-extent-write", err, 0);
 	}
 	if (!err)
-		verify_via_xds(dev_fd, path, target, cmb_va, pattern, span, "frag-xds-readback");
+		verify_via_ubdio(dev_fd, path, target, cmb_va, pattern, span, "frag-ubdio-readback");
 
 	free(pattern);
 	unlink(path);
@@ -545,7 +545,7 @@ static void test_guarded_overwrite(int dev_fd, const char *dir, const char *scra
 	char path[512];
 	int fd, err;
 
-	snprintf(path, sizeof(path), "%s/xds-guarded.dat", dir);
+	snprintf(path, sizeof(path), "%s/ubdio-guarded.dat", dir);
 	fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
 	if (fd < 0) {
 		pass("guard-create", -errno, 0);
@@ -560,7 +560,7 @@ static void test_guarded_overwrite(int dev_fd, const char *dir, const char *scra
 		err = seed_cmb(dev_fd, scratch, cmb_va, payload, sizeof(payload));
 	pass("guard-seed", err, 0);
 	if (!err)
-		err = xds_rw(dev_fd, P2P_IO_WRITE, path, 4096, cmb_va, sizeof(payload));
+		err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, path, 4096, cmb_va, sizeof(payload));
 	pass("nonzero-overwrite", err, 0);
 	if (!err) {
 		memcpy(expected + 4096, payload, sizeof(payload));
@@ -572,11 +572,11 @@ static void test_guarded_overwrite(int dev_fd, const char *dir, const char *scra
 static void test_library_errors(const char *dir)
 {
 	char path[512];
-	struct p2p_iov iov = { .addr = 0, .size = 512 };
+	struct ubdio_uapi_iov iov = { .addr = 0, .size = 512 };
 	struct io_parameter param = {};
 	int fd;
 
-	snprintf(path, sizeof(path), "%s/xds-lib-errors.dat", dir);
+	snprintf(path, sizeof(path), "%s/ubdio-lib-errors.dat", dir);
 	fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
 	if (fd < 0) {
 		pass("lib-error-create", -errno, 0);
@@ -590,7 +590,7 @@ static void test_library_errors(const char *dir)
 	}
 	close(fd);
 
-	param.op = P2P_IO_READ;
+	param.op = UBDIO_UAPI_IO_READ;
 	param.file_name = path;
 	param.file_offset = 4096;
 	param.iov = &iov;
@@ -607,7 +607,7 @@ static void test_library_errors(const char *dir)
 	pass("read-unaligned-size", rw_file(-1, &param), -EINVAL);
 
 	iov.size = 512;
-	param.op = P2P_IO_WRITE;
+	param.op = UBDIO_UAPI_IO_WRITE;
 	param.host_pid = -1;
 	pass("write-negative-host-pid", rw_file(-1, &param), -EINVAL);
 
@@ -619,20 +619,20 @@ static void test_raw_bdev_regression(int dev_fd, const char *target, unsigned lo
 	unsigned char pattern[4096];
 	unsigned char expected[12288];
 	unsigned long destination = RAW_BASE + (8U << 20);
-	struct p2p_iov iov = { .addr = cmb_va, .size = sizeof(pattern) };
+	struct ubdio_uapi_iov iov = { .addr = cmb_va, .size = sizeof(pattern) };
 	struct fiemap_extent extents[2] = {
 		{ .fe_physical = destination + 8192, .fe_length = 2048 },
 		{ .fe_physical = destination, .fe_length = 2048 },
 	};
-	struct p2p_io_param io = {
-		.op = P2P_IO_WRITE,
+	struct ubdio_uapi_io_param io = {
+		.op = UBDIO_UAPI_IO_WRITE,
 		.host_pid = getpid(),
 		.iov = (uint64_t)(uintptr_t)&iov,
 		.iov_nr = 1,
 		.extents = (uint64_t)(uintptr_t)extents,
 		.ext_nr = 2,
 	};
-	struct p2p_io_batch_param batch = { .items = (uint64_t)(uintptr_t)&io, .nr = 1 };
+	struct ubdio_uapi_io_batch_param batch = { .items = (uint64_t)(uintptr_t)&io, .nr = 1 };
 	int fd;
 	int err;
 
@@ -641,11 +641,11 @@ static void test_raw_bdev_regression(int dev_fd, const char *target, unsigned lo
 	pass("raw-bdev-host-seed", err, 0);
 	if (err)
 		return;
-	err = xds_rw(dev_fd, P2P_IO_READ, target, RAW_BASE, cmb_va, 4096);
-	pass("raw-bdev-xds-read", err, 0);
+	err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_READ, target, RAW_BASE, cmb_va, 4096);
+	pass("raw-bdev-ubdio-read", err, 0);
 	if (err)
 		return;
-	err = xds_rw(dev_fd, P2P_IO_WRITE, target, RAW_BASE + (8U << 20), cmb_va, 4096);
+	err = ubdio_rw(dev_fd, UBDIO_UAPI_IO_WRITE, target, RAW_BASE + (8U << 20), cmb_va, 4096);
 	pass("raw-bdev-write", err, 0);
 	if (!err)
 		verify_direct(target, pattern, 4096, RAW_BASE + (8U << 20), "raw-bdev-verify");
@@ -664,7 +664,7 @@ static void test_raw_bdev_regression(int dev_fd, const char *target, unsigned lo
 		return;
 	}
 	io.file_fd = fd;
-	err = ioctl(dev_fd, IOCTL_SUBMIT_IO, &batch);
+	err = ioctl(dev_fd, UBDIO_IOCTL_SUBMIT_IO, &batch);
 	pass("raw-multi-extent-submit", err < 0 ? -errno : err, 1);
 	if (err == 1) {
 		err = drain_io(dev_fd);
@@ -735,19 +735,19 @@ int main(int argc, char **argv)
 		}
 	}
 	filesystem_device = topology;
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0) {
-		fprintf(stderr, "new_p2p_fd failed: %d\n", dev_fd);
+		fprintf(stderr, "new_ubdio_fd failed: %d\n", dev_fd);
 		return EXIT_FAILURE;
 	}
 	if (add_topo(dev_fd, topology)) {
 		fprintf(stderr, "add_topo topology failed\n");
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 		return EXIT_FAILURE;
 	}
 	if (add_topo(dev_fd, scratch)) {
 		fprintf(stderr, "add_topo scratch failed\n");
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 		return EXIT_FAILURE;
 	}
 
@@ -760,12 +760,12 @@ int main(int argc, char **argv)
 	test_raw_bdev_regression(dev_fd, scratch, cmb_va);
 
 	{
-		struct p2p_mem_range range = { .addr = cmb_va, .size = PATTERN_SIZE };
-		struct p2p_mem_register_param reg = {
+		struct ubdio_uapi_mem_range range = { .addr = cmb_va, .size = PATTERN_SIZE };
+		struct ubdio_uapi_mem_register_param reg = {
 			.ranges = (uint64_t)(uintptr_t)&range,
 			.nr = 1,
 		};
-		struct p2p_mem_unregister_param unreg = { 0 };
+		struct ubdio_uapi_mem_unregister_param unreg = { 0 };
 		int err = register_mem(dev_fd, &reg);
 
 		pass("regular-register-memory", err, 0);
@@ -781,7 +781,7 @@ int main(int argc, char **argv)
 			pass("regular-unregister-memory", unregister_mem(dev_fd, &unreg), 0);
 		}
 	}
-	close_p2p_fd(dev_fd);
+	close_ubdio_fd(dev_fd);
 	if (failures) {
 		fprintf(stderr, "file_raw_write_test: %d failure(s)\n", failures);
 		return EXIT_FAILURE;

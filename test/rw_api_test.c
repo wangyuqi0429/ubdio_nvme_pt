@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
 #define TEST_OP_MIXED 2U
 #define MIXED_READ_CMB_OFFSET (4UL << 20)
@@ -40,7 +40,7 @@ static int parse_ulong(const char *text, unsigned long *value)
 	return 0;
 }
 
-static unsigned int make_iovs(struct p2p_iov iov[3], unsigned long cmb_va,
+static unsigned int make_iovs(struct ubdio_uapi_iov iov[3], unsigned long cmb_va,
 			      unsigned long length)
 {
 	unsigned long first = 512;
@@ -75,13 +75,13 @@ int main(int argc, char **argv)
 		{ "help", no_argument, NULL, 'h' },
 		{ NULL, 0, NULL, 0 },
 	};
-	struct p2p_mem_unregister_param unreg = { };
-	struct p2p_mem_register_param reg = { };
+	struct ubdio_uapi_mem_unregister_param unreg = { };
+	struct ubdio_uapi_mem_register_param reg = { };
 	struct io_parameter read_param = { };
 	const char *topology = NULL;
 	const char *target = NULL;
-	struct p2p_iov read_iov[3];
-	struct p2p_iov iov[3];
+	struct ubdio_uapi_iov read_iov[3];
+	struct ubdio_uapi_iov iov[3];
 	struct io_parameter param = { };
 	unsigned long source_offset = 0;
 	unsigned long offset = 0;
@@ -104,9 +104,9 @@ int main(int argc, char **argv)
 			break;
 		case 'o':
 			if (!strcmp(optarg, "read"))
-				op = P2P_IO_READ;
+				op = UBDIO_UAPI_IO_READ;
 			else if (!strcmp(optarg, "write"))
-				op = P2P_IO_WRITE;
+				op = UBDIO_UAPI_IO_WRITE;
 			else if (!strcmp(optarg, "mixed"))
 				op = TEST_OP_MIXED;
 			else
@@ -142,7 +142,7 @@ int main(int argc, char **argv)
 	    (op == TEST_OP_MIXED && !source_offset) || optind != argc)
 		goto invalid;
 
-	dev_fd = new_p2p_fd();
+	dev_fd = new_ubdio_fd();
 	if (dev_fd < 0) {
 		err = dev_fd;
 		goto out;
@@ -151,12 +151,12 @@ int main(int argc, char **argv)
 	if (err)
 		goto out;
 
-	param.op = op == TEST_OP_MIXED ? P2P_IO_WRITE : op;
+	param.op = op == TEST_OP_MIXED ? UBDIO_UAPI_IO_WRITE : op;
 	param.file_name = target;
 	param.file_offset = offset;
 	param.iov = iov;
 	param.iov_nr = make_iovs(iov, cmb_va, length);
-	struct p2p_mem_range reg_range = { };
+	struct ubdio_uapi_mem_range reg_range = { };
 	if (registered) {
 		unsigned long reg_size = length;
 
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
 		err = register_mem(dev_fd, &reg);
 		if (err)
 			goto out;
-		param.flags = P2P_IO_F_REGISTERED_MEM;
+		param.flags = UBDIO_UAPI_IO_F_REGISTERED_MEM;
 		param.mem_fd = dev_fd;
 	}
 
@@ -182,7 +182,7 @@ int main(int argc, char **argv)
 		int drain_err;
 
 		read_param = param;
-		read_param.op = P2P_IO_READ;
+		read_param.op = UBDIO_UAPI_IO_READ;
 		read_param.file_offset = source_offset;
 		read_param.iov = read_iov;
 		read_param.iov_nr = make_iovs(read_iov,
@@ -213,16 +213,16 @@ int main(int argc, char **argv)
 
 out:
 	if (dev_fd >= 0)
-		close_p2p_fd(dev_fd);
+		close_ubdio_fd(dev_fd);
 	if (err)
 		fprintf(stderr, "%s failed: %s (%d)\n",
 			op == TEST_OP_MIXED ? "mixed" :
-			op == P2P_IO_WRITE ? "write" : "read",
+			op == UBDIO_UAPI_IO_WRITE ? "write" : "read",
 			strerror(-err), err);
 	else
 		printf("api=c case=%s ret=0 expected=0\n",
 		       op == TEST_OP_MIXED ? "mixed" :
-		       op == P2P_IO_WRITE ? "write" : "read");
+		       op == UBDIO_UAPI_IO_WRITE ? "write" : "read");
 	return err ? EXIT_FAILURE : EXIT_SUCCESS;
 
 invalid:

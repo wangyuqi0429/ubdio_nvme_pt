@@ -5,7 +5,7 @@ import errno
 import os
 import sys
 
-import file_p2p
+import file_ubdio
 
 
 REG_ADDR = 512
@@ -14,7 +14,7 @@ ADJ_REG_ADDR = REG_ADDR + REG_SIZE
 ADJ_REG_SIZE = 2 << 20
 SECOND_REG_ADDR = (8 << 20) + 512
 SECOND_REG_SIZE = (4 << 20) - 512
-REGISTERED = file_p2p.P2P_IO_F_REGISTERED_MEM
+REGISTERED = file_ubdio.UBDIO_UAPI_IO_F_REGISTERED_MEM
 UNKNOWN_FLAG = 1 << 31
 
 
@@ -28,8 +28,8 @@ def require(operation: str, actual: int, expected: int = 0) -> None:
 
 
 def registered_read(io_fd: int, source: str, mem_fd: int, iovs: object) -> int:
-    return file_p2p.rw_file(
-        io_fd, file_p2p.P2P_IO_READ, source, 0, iovs, mem_fd, REGISTERED
+    return file_ubdio.rw_file(
+        io_fd, file_ubdio.UBDIO_UAPI_IO_READ, source, 0, iovs, mem_fd, REGISTERED
     )
 
 
@@ -38,32 +38,32 @@ def main() -> int:
     parser.add_argument("--topology", required=True)
     args = parser.parse_args()
 
-    dev_fd = file_p2p.new_p2p_fd()
-    other_fd = file_p2p.new_p2p_fd()
+    dev_fd = file_ubdio.new_ubdio_fd()
+    other_fd = file_ubdio.new_ubdio_fd()
     if dev_fd < 0 or other_fd < 0:
-        raise RuntimeError(f"new_p2p_fd returned {dev_fd}, {other_fd}")
+        raise RuntimeError(f"new_ubdio_fd returned {dev_fd}, {other_fd}")
 
     primary_registered = False
     second_registered = False
     adj_registered = False
     try:
-        require("add_topo", file_p2p.add_topo(dev_fd, args.topology))
-        require("add_topo other", file_p2p.add_topo(other_fd, args.topology))
+        require("add_topo", file_ubdio.add_topo(dev_fd, args.topology))
+        require("add_topo other", file_ubdio.add_topo(other_fd, args.topology))
 
         require(
             "register primary",
-            file_p2p.register_mem(dev_fd, [(REG_ADDR, REG_SIZE)]),
+            file_ubdio.register_mem(dev_fd, [(REG_ADDR, REG_SIZE)]),
         )
         primary_registered = True
 
         require(
             "register zero size",
-            file_p2p.register_mem(dev_fd, [(REG_ADDR, 0)]),
+            file_ubdio.register_mem(dev_fd, [(REG_ADDR, 0)]),
             -errno.EINVAL,
         )
         require(
             "register overlap existing",
-            file_p2p.register_mem(dev_fd, [(REG_ADDR + 4096, 4096)]),
+            file_ubdio.register_mem(dev_fd, [(REG_ADDR + 4096, 4096)]),
             -errno.EEXIST,
         )
         require(
@@ -78,9 +78,9 @@ def main() -> int:
         )
         require(
             "unknown flags",
-            file_p2p.rw_file(
+            file_ubdio.rw_file(
                 dev_fd,
-                file_p2p.P2P_IO_READ,
+                file_ubdio.UBDIO_UAPI_IO_READ,
                 args.topology,
                 0,
                 [(REG_ADDR, 512)],
@@ -103,22 +103,22 @@ def main() -> int:
             "other io_fd using mem_fd",
             registered_read(other_fd, args.topology, dev_fd, [(REG_ADDR, 512)]),
         )
-        require("drain other fd", file_p2p.drain_io(other_fd))
+        require("drain other fd", file_ubdio.drain_io(other_fd))
         require(
             "unregister on empty other fd",
-            file_p2p.unregister_mem(other_fd, [(REG_ADDR, REG_SIZE)]),
+            file_ubdio.unregister_mem(other_fd, [(REG_ADDR, REG_SIZE)]),
             -errno.ENOENT,
         )
 
         # Incremental registration + cross-registration scatter + adjacent crossing
         require(
             "register adjacent",
-            file_p2p.register_mem(dev_fd, [(ADJ_REG_ADDR, ADJ_REG_SIZE)]),
+            file_ubdio.register_mem(dev_fd, [(ADJ_REG_ADDR, ADJ_REG_SIZE)]),
         )
         adj_registered = True
         require(
             "register second",
-            file_p2p.register_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)]),
+            file_ubdio.register_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)]),
         )
         second_registered = True
 
@@ -141,11 +141,11 @@ def main() -> int:
             ),
             -errno.ERANGE,
         )
-        require("drain multiple registered memories", file_p2p.drain_io(other_fd))
+        require("drain multiple registered memories", file_ubdio.drain_io(other_fd))
 
         require(
             "unregister second memory",
-            file_p2p.unregister_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)]),
+            file_ubdio.unregister_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)]),
         )
         second_registered = False
         require(
@@ -164,22 +164,22 @@ def main() -> int:
                 other_fd, args.topology, dev_fd, [(REG_ADDR + 512, 512)]
             ),
         )
-        require("drain surviving primary", file_p2p.drain_io(other_fd))
+        require("drain surviving primary", file_ubdio.drain_io(other_fd))
 
         # Cross-process sharing via fork(): read succeeds, reg/unreg returns -EPERM
         child = os.fork()
         if child == 0:
-            child_io_fd = file_p2p.new_p2p_fd()
+            child_io_fd = file_ubdio.new_ubdio_fd()
             read_result = registered_read(
                 child_io_fd, args.topology, dev_fd, [(REG_ADDR, 512)]
             )
             if read_result == 0:
-                read_result = file_p2p.drain_io(child_io_fd)
-            file_p2p.close_p2p_fd(child_io_fd)
-            reg_result = file_p2p.register_mem(
+                read_result = file_ubdio.drain_io(child_io_fd)
+            file_ubdio.close_ubdio_fd(child_io_fd)
+            reg_result = file_ubdio.register_mem(
                 dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)]
             )
-            unregister_result = file_p2p.unregister_mem(
+            unregister_result = file_ubdio.unregister_mem(
                 dev_fd, [(REG_ADDR, REG_SIZE)]
             )
             os._exit(
@@ -217,10 +217,10 @@ def main() -> int:
                 ),
             )
 
-        require("drain", file_p2p.drain_io(dev_fd))
+        require("drain", file_ubdio.drain_io(dev_fd))
         require(
             "unregister adjacent and primary",
-            file_p2p.unregister_mem(
+            file_ubdio.unregister_mem(
                 dev_fd, [(ADJ_REG_ADDR, ADJ_REG_SIZE), (REG_ADDR, REG_SIZE)]
             ),
         )
@@ -233,16 +233,16 @@ def main() -> int:
             -errno.ENOENT,
         )
     finally:
-        file_p2p.drain_io(other_fd)
-        file_p2p.drain_io(dev_fd)
+        file_ubdio.drain_io(other_fd)
+        file_ubdio.drain_io(dev_fd)
         if second_registered:
-            file_p2p.unregister_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)])
+            file_ubdio.unregister_mem(dev_fd, [(SECOND_REG_ADDR, SECOND_REG_SIZE)])
         if adj_registered:
-            file_p2p.unregister_mem(dev_fd, [(ADJ_REG_ADDR, ADJ_REG_SIZE)])
+            file_ubdio.unregister_mem(dev_fd, [(ADJ_REG_ADDR, ADJ_REG_SIZE)])
         if primary_registered:
-            file_p2p.unregister_mem(dev_fd, [(REG_ADDR, REG_SIZE)])
-        file_p2p.close_p2p_fd(other_fd)
-        file_p2p.close_p2p_fd(dev_fd)
+            file_ubdio.unregister_mem(dev_fd, [(REG_ADDR, REG_SIZE)])
+        file_ubdio.close_ubdio_fd(other_fd)
+        file_ubdio.close_ubdio_fd(dev_fd)
 
     print("Python memory registration tests passed")
     return 0

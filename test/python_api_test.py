@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
-import file_p2p
+import file_ubdio
 
 
 @dataclass
@@ -98,9 +98,9 @@ def load_stress_manifest(path: Path) -> List[StressCase]:
 
 
 def submit(dev_fd: int, test: TestCase, flags: int, mem_fd: int) -> None:
-    test.result = file_p2p.rw_file(
+    test.result = file_ubdio.rw_file(
         dev_fd,
-        file_p2p.P2P_IO_READ,
+        file_ubdio.UBDIO_UAPI_IO_READ,
         test.path,
         test.file_offset,
         [(test.cmb_va, test.length)],
@@ -122,7 +122,7 @@ def check_result(test: TestCase) -> None:
 
 
 def drain(dev_fd: int) -> None:
-    result = file_p2p.drain_io(dev_fd)
+    result = file_ubdio.drain_io(dev_fd)
     if result:
         raise RuntimeError(f"drain_io returned {result}")
 
@@ -303,7 +303,7 @@ def run_stress(
     fds: List[Optional[int]] = [None] * workers
     errors: List[BaseException] = []
     error_lock = threading.Lock()
-    flags = file_p2p.P2P_IO_F_REGISTERED_MEM if registered_mem else 0
+    flags = file_ubdio.UBDIO_UAPI_IO_F_REGISTERED_MEM if registered_mem else 0
 
     def failed() -> bool:
         with error_lock:
@@ -324,12 +324,12 @@ def run_stress(
     def worker(worker_id: int) -> None:
         dev_fd: Optional[int] = None
         try:
-            dev_fd = file_p2p.new_p2p_fd()
+            dev_fd = file_ubdio.new_ubdio_fd()
             if dev_fd < 0:
-                fail(RuntimeError(f"worker {worker_id}: new_p2p_fd={dev_fd}"))
+                fail(RuntimeError(f"worker {worker_id}: new_ubdio_fd={dev_fd}"))
             else:
                 fds[worker_id] = dev_fd
-                result = file_p2p.add_topo(dev_fd, topology)
+                result = file_ubdio.add_topo(dev_fd, topology)
                 if result:
                     fail(RuntimeError(f"worker {worker_id}: add_topo={result}"))
             if not wait_phase():
@@ -366,9 +366,9 @@ def run_stress(
 
                 if not failed() and dev_fd is not None and va is not None:
                     try:
-                        test.result = file_p2p.rw_file(
+                        test.result = file_ubdio.rw_file(
                             dev_fd,
-                            file_p2p.P2P_IO_READ,
+                            file_ubdio.UBDIO_UAPI_IO_READ,
                             test.path,
                             test.file_offset,
                             [(va, test.length)],
@@ -402,7 +402,7 @@ def run_stress(
             phase.abort()
         finally:
             if dev_fd is not None and dev_fd >= 0:
-                file_p2p.close_p2p_fd(dev_fd)
+                file_ubdio.close_ubdio_fd(dev_fd)
 
     threads = [threading.Thread(target=worker, args=(worker_id,)) for worker_id in range(workers)]
     started: List[threading.Thread] = []
@@ -454,12 +454,12 @@ def main() -> int:
         mem_registered = False
         try:
             if args.registered_mem:
-                registration_fd = file_p2p.new_p2p_fd()
+                registration_fd = file_ubdio.new_ubdio_fd()
                 if registration_fd < 0:
                     raise RuntimeError(
                         f"new registration fd returned {registration_fd}"
                     )
-                result = file_p2p.register_mem(
+                result = file_ubdio.register_mem(
                     registration_fd, [(0, args.cmb_size)]
                 )
                 if result:
@@ -480,13 +480,13 @@ def main() -> int:
         finally:
             cleanup_errors = []
             if mem_registered:
-                result = file_p2p.unregister_mem(
+                result = file_ubdio.unregister_mem(
                     registration_fd, [(0, args.cmb_size)]
                 )
                 if result:
                     cleanup_errors.append(f"unregister_mem returned {result}")
             if registration_fd >= 0:
-                result = file_p2p.close_p2p_fd(registration_fd)
+                result = file_ubdio.close_ubdio_fd(registration_fd)
                 if result:
                     cleanup_errors.append(
                         f"close registration fd returned {result}"
@@ -504,28 +504,28 @@ def main() -> int:
         parser.error("stress-specific options require --mode stress")
 
     tests = load_manifest(args.manifest)
-    dev_fd = file_p2p.new_p2p_fd()
+    dev_fd = file_ubdio.new_ubdio_fd()
     if dev_fd < 0:
-        raise RuntimeError(f"new_p2p_fd returned {dev_fd}")
+        raise RuntimeError(f"new_ubdio_fd returned {dev_fd}")
     registration_fd = -1
     reg_range: Optional[Tuple[int, int]] = None
     try:
-        result = file_p2p.add_topo(dev_fd, args.topology)
+        result = file_ubdio.add_topo(dev_fd, args.topology)
         if result:
             raise RuntimeError(f"add_topo returned {result}")
         if args.registered_mem:
-            registration_fd = file_p2p.new_p2p_fd()
+            registration_fd = file_ubdio.new_ubdio_fd()
             if registration_fd < 0:
                 raise RuntimeError(
                     f"new registration fd returned {registration_fd}"
                 )
             addr, size = registered_range(tests)
-            result = file_p2p.register_mem(registration_fd, [(addr, size)])
+            result = file_ubdio.register_mem(registration_fd, [(addr, size)])
             if result:
                 raise RuntimeError(f"register_mem returned {result}")
             reg_range = (addr, size)
         flags = (
-            file_p2p.P2P_IO_F_REGISTERED_MEM if args.registered_mem else 0
+            file_ubdio.UBDIO_UAPI_IO_F_REGISTERED_MEM if args.registered_mem else 0
         )
         if args.mode == "single":
             run_single(dev_fd, tests, flags, registration_fd)
@@ -535,22 +535,22 @@ def main() -> int:
             run_threaded(dev_fd, tests, flags, registration_fd)
     finally:
         cleanup_errors = []
-        result = file_p2p.drain_io(dev_fd)
+        result = file_ubdio.drain_io(dev_fd)
         if result:
             cleanup_errors.append(f"drain_io returned {result}")
         if reg_range is not None:
-            result = file_p2p.unregister_mem(registration_fd, [reg_range])
+            result = file_ubdio.unregister_mem(registration_fd, [reg_range])
             if result:
                 cleanup_errors.append(f"unregister_mem returned {result}")
         if registration_fd >= 0:
-            result = file_p2p.close_p2p_fd(registration_fd)
+            result = file_ubdio.close_ubdio_fd(registration_fd)
             if result:
                 cleanup_errors.append(
                     f"close registration fd returned {result}"
                 )
-        result = file_p2p.close_p2p_fd(dev_fd)
+        result = file_ubdio.close_ubdio_fd(dev_fd)
         if result:
-            cleanup_errors.append(f"close_p2p_fd returned {result}")
+            cleanup_errors.append(f"close_ubdio_fd returned {result}")
         if cleanup_errors:
             error = RuntimeError(", ".join(cleanup_errors))
             if sys.exc_info()[0] is None:

@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
 
-# Physical Ascend: run nds_bw_bench while collecting:
-#   - /sys/kernel/debug/p2p_device/summary  (debugfs.c I/O counters)
-#   - proc_cpu_pct / sys_cpu_pct from nds_bw_bench RESULT (NDS userspace path)
+# Physical Ascend: run ubdio_bw_bench while collecting:
+#   - /sys/kernel/debug/ubdio_device/summary  (ubdio_debugfs.c I/O counters)
+#   - proc_cpu_pct / sys_cpu_pct from ubdio_bw_bench RESULT (UBDIO userspace path)
 #
 # Same idea as test/common.sh: mount debugfs if needed, reset summary, run I/O,
 # snapshot summary, umount on exit if we mounted it. No ftrace / set_ftrace_filter.
 #
 # Requires:
-#   - p2p_dev already loaded
+#   - ubdio already loaded
 #   - Ascend ACL env sourced (set_env.sh)
 #   - topology block device + writable --data-dir
 #
 # Usage:
 #   source /usr/local/Ascend/ascend-toolkit/set_env.sh
 #   sudo -E ./test/npu_func_cpu.sh \
-#     --topology /dev/nvme0n1 --data-dir /mnt/data/xds-bw \
+#     --topology /dev/nvme0n1 --data-dir /mnt/data/ubdio-bw \
 #     --npu-devices 0 --bs 128K --qd 64 --total-size 256M
 #
 # Outputs under <outdir>/:
-#   p2p_summary_before.txt / p2p_summary_after.txt
-#   logs/npu*.log          nds_bw_bench stdout (incl. RESULT cpu fields)
+#   ubdio_summary_before.txt / ubdio_summary_after.txt
+#   logs/npu*.log          ubdio_bw_bench stdout (incl. RESULT cpu fields)
 #   summary.txt            combined view
 
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-BENCH=${NPU_BW_BENCH:-$SCRIPT_DIR/nds_bw_bench}
+BENCH=${NPU_BW_BENCH:-$SCRIPT_DIR/ubdio_bw_bench}
 
 TOPOLOGY=
 DATA_DIR=
@@ -43,7 +43,7 @@ OUTDIR=
 SKIP_BUILD=0
 
 DEBUGFS_MOUNTED=0
-P2P_SUMMARY=/sys/kernel/debug/p2p_device/summary
+UBDIO_SUMMARY=/sys/kernel/debug/ubdio_device/summary
 
 die() { printf 'npu_func_cpu: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*" >&2; }
@@ -53,10 +53,10 @@ usage()
 	cat <<'EOF'
 Usage: npu_func_cpu.sh --topology DEV --data-dir DIR --npu-devices IDS [options]
 
-Collect p2p_device/summary (debugfs) + nds_bw_bench CPU%% around one I/O cell.
+Collect ubdio_device/summary (debugfs) + ubdio_bw_bench CPU%% around one I/O cell.
 
 Required:
-  --topology DEV          NDS topology block device
+  --topology DEV          UBDIO topology block device
   --data-dir DIR          directory for per-NPU files (npu${id}.bin)
   --npu-devices LIST      comma list of NPU ids (e.g. 0 or 0,1,2,3)
 
@@ -72,7 +72,7 @@ Bench options:
 
 Run options:
   --outdir DIR            results directory (default: ./npu-func-cpu-<timestamp>)
-  --skip-build            do not rebuild nds_bw_bench
+  --skip-build            do not rebuild ubdio_bw_bench
   -h, --help              show this help
 
 Env overrides: ASCEND_ACL_LIB, NPU_BW_BENCH.
@@ -131,11 +131,11 @@ npu_file()
 build_bench()
 {
 	[[ $SKIP_BUILD == 1 ]] && return 0
-	[[ -x $BENCH ]] && [[ $BENCH -nt $SCRIPT_DIR/nds_bw_bench.c ]] && \
+	[[ -x $BENCH ]] && [[ $BENCH -nt $SCRIPT_DIR/ubdio_bw_bench.c ]] && \
 		[[ $BENCH -nt $SCRIPT_DIR/hbm_acl.c ]] && return 0
-	log "Building nds_bw_bench"
-	make -C "$SCRIPT_DIR" nds_bw_bench
-	BENCH=$SCRIPT_DIR/nds_bw_bench
+	log "Building ubdio_bw_bench"
+	make -C "$SCRIPT_DIR" ubdio_bw_bench
+	BENCH=$SCRIPT_DIR/ubdio_bw_bench
 }
 
 poison_one_file()
@@ -201,18 +201,18 @@ mount_debugfs()
 		mount -t debugfs debugfs /sys/kernel/debug
 		DEBUGFS_MOUNTED=1
 	fi
-	[[ -w $P2P_SUMMARY ]] || die "p2p debugfs summary unavailable at $P2P_SUMMARY"
+	[[ -w $UBDIO_SUMMARY ]] || die "ubdio debugfs summary unavailable at $UBDIO_SUMMARY"
 }
 
-reset_p2p_summary()
+reset_ubdio_summary()
 {
-	printf '0\n' >"$P2P_SUMMARY"
+	printf '0\n' >"$UBDIO_SUMMARY"
 }
 
-save_p2p_summary()
+save_ubdio_summary()
 {
 	local dest=$1
-	cp -a -- "$P2P_SUMMARY" "$dest"
+	cp -a -- "$UBDIO_SUMMARY" "$dest"
 }
 
 # Extract RESULT cpu / bw fields from a bench log.
@@ -276,9 +276,9 @@ wait_barrier_ready()
 	local dir=$1
 	local expect=$2
 	local ready=0
-	local deadline=$((SECONDS + 300))
+	local deadline=$((SECOUBDIO + 300))
 
-	while (( SECONDS < deadline )); do
+	while (( SECOUBDIO < deadline )); do
 		ready=$(find "$dir" -maxdepth 1 -name 'ready.*' 2>/dev/null | wc -l)
 		(( ready >= expect )) && return 0
 		sleep 0.05
@@ -328,13 +328,13 @@ write_summary()
 	local npu logf parsed mib sec bytes ios proc_cpu sys_cpu
 
 	{
-		printf 'npu_func_cpu (debugfs summary + nds_bw_bench CPU)\n'
+		printf 'npu_func_cpu (debugfs summary + ubdio_bw_bench CPU)\n'
 		printf 'topology=%s data_dir=%s npus=%s bs=%s qd=%s total=%s concurrent=%s\n\n' \
 			"$TOPOLOGY" "$DATA_DIR" "$NPU_DEVICES" "$BS" "$QD" "$TOTAL_SIZE" "$CONCURRENT"
 
-		printf '--- p2p_device/summary after (debugfs.c) ---\n'
-		cat "$OUTDIR/p2p_summary_after.txt"
-		printf '\n--- per-NPU nds_bw_bench RESULT ---\n'
+		printf '--- ubdio_device/summary after (ubdio_debugfs.c) ---\n'
+		cat "$OUTDIR/ubdio_summary_after.txt"
+		printf '\n--- per-NPU ubdio_bw_bench RESULT ---\n'
 		for npu in $(split_csv "$NPU_DEVICES"); do
 			logf=$OUTDIR/logs/npu${npu}.log
 			parsed=$(parse_result_line <"$logf") || {
@@ -380,7 +380,7 @@ main()
 	[[ -n $NPU_DEVICES ]] || die "missing --npu-devices"
 	[[ -b $TOPOLOGY || -c $TOPOLOGY ]] || \
 		die "topology $TOPOLOGY is not a block/char device"
-	[[ -c /dev/p2p_device ]] || die "/dev/p2p_device missing; load p2p_dev first"
+	[[ -c /dev/ubdio_device ]] || die "/dev/ubdio_device missing; load ubdio first"
 
 	if [[ -z $OUTDIR ]]; then
 		OUTDIR=$(pwd)/npu-func-cpu-$(date +%Y%m%d-%H%M%S)
@@ -388,17 +388,17 @@ main()
 	mkdir -p "$OUTDIR"
 
 	build_bench
-	[[ -x $BENCH ]] || die "nds_bw_bench not found at $BENCH"
+	[[ -x $BENCH ]] || die "ubdio_bw_bench not found at $BENCH"
 	ensure_data_files
 
 	mount_debugfs
-	reset_p2p_summary
-	save_p2p_summary "$OUTDIR/p2p_summary_before.txt"
+	reset_ubdio_summary
+	save_ubdio_summary "$OUTDIR/ubdio_summary_before.txt"
 
-	log "Running nds_bw_bench (NDS API path); collecting p2p_device/summary"
+	log "Running ubdio_bw_bench (UBDIO API path); collecting ubdio_device/summary"
 	run_bench_cell
 
-	save_p2p_summary "$OUTDIR/p2p_summary_after.txt"
+	save_ubdio_summary "$OUTDIR/ubdio_summary_after.txt"
 	write_summary
 
 	log "Results: $OUTDIR"

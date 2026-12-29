@@ -6,19 +6,19 @@ TEST_NAME=cq_race_test
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 # Long submit∥getevents∥drain pressure (no CRC).
-# Drain overlaps live submit for XDS_CQ_RACE_OVERLAP_MS after the first accept,
-# then stop_submit + destroy. Repeat XDS_CQ_RACE_ROUNDS times per API/mem mode.
-readonly CQ_RACE_WORKERS=${XDS_CQ_RACE_WORKERS:-32}
-# Workload rows per worker (VA patterns). Duration comes from OVERLAP_MS × ROUNDS.
-readonly CQ_RACE_ITERATIONS=${XDS_CQ_RACE_ITERATIONS:-256}
-readonly CQ_RACE_OVERLAP_MS=${XDS_CQ_RACE_OVERLAP_MS:-30000}
-readonly CQ_RACE_ROUNDS=${XDS_CQ_RACE_ROUNDS:-3}
-readonly CQ_RACE_SEED=${XDS_CQ_RACE_SEED:-0x584453}
+# Drain overlaps live submit for UBDIO_CQ_RACE_OVERLAP_MS after the first accept,
+# then stop_submit + destroy. Repeat UBDIO_CQ_RACE_ROUUBDIO times per API/mem mode.
+readonly CQ_RACE_WORKERS=${UBDIO_CQ_RACE_WORKERS:-32}
+# Workload rows per worker (VA patterns). Duration comes from OVERLAP_MS × ROUUBDIO.
+readonly CQ_RACE_ITERATIONS=${UBDIO_CQ_RACE_ITERATIONS:-256}
+readonly CQ_RACE_OVERLAP_MS=${UBDIO_CQ_RACE_OVERLAP_MS:-30000}
+readonly CQ_RACE_ROUUBDIO=${UBDIO_CQ_RACE_ROUUBDIO:-3}
+readonly CQ_RACE_SEED=${UBDIO_CQ_RACE_SEED:-0x584453}
 readonly VA_GRANULARITY=$((4 << 10))
 readonly BACKING_PAGE_SIZE=$((2 << 20))
 
-if [[ ${XDS_STRESS_MODE+x} ]]; then
-	readonly STRESS_MODE=$XDS_STRESS_MODE
+if [[ ${UBDIO_STRESS_MODE+x} ]]; then
+	readonly STRESS_MODE=$UBDIO_STRESS_MODE
 else
 	readonly STRESS_MODE=nvme
 fi
@@ -29,20 +29,20 @@ validate_options()
 {
 	case $STRESS_MODE in
 		raid0 | dm | nvme) ;;
-		*) die "XDS_STRESS_MODE must be raid0, dm, or nvme" ;;
+		*) die "UBDIO_STRESS_MODE must be raid0, dm, or nvme" ;;
 	esac
 	[[ $CQ_RACE_WORKERS =~ ^[1-9][0-9]*$ ]] ||
-		die "XDS_CQ_RACE_WORKERS must be a positive integer"
+		die "UBDIO_CQ_RACE_WORKERS must be a positive integer"
 	(( CQ_RACE_WORKERS >= 2 )) ||
-		die "XDS_CQ_RACE_WORKERS must be >= 2"
+		die "UBDIO_CQ_RACE_WORKERS must be >= 2"
 	[[ $CQ_RACE_ITERATIONS =~ ^[1-9][0-9]*$ ]] ||
-		die "XDS_CQ_RACE_ITERATIONS must be a positive integer"
+		die "UBDIO_CQ_RACE_ITERATIONS must be a positive integer"
 	[[ $CQ_RACE_OVERLAP_MS =~ ^[0-9]+$ ]] ||
-		die "XDS_CQ_RACE_OVERLAP_MS must be a non-negative integer"
-	[[ $CQ_RACE_ROUNDS =~ ^[1-9][0-9]*$ ]] ||
-		die "XDS_CQ_RACE_ROUNDS must be a positive integer"
+		die "UBDIO_CQ_RACE_OVERLAP_MS must be a non-negative integer"
+	[[ $CQ_RACE_ROUUBDIO =~ ^[1-9][0-9]*$ ]] ||
+		die "UBDIO_CQ_RACE_ROUUBDIO must be a positive integer"
 	[[ $CQ_RACE_SEED =~ ^(0[xX][0-9a-fA-F]+|[0-9]+)$ ]] ||
-		die "XDS_CQ_RACE_SEED must be an unsigned integer"
+		die "UBDIO_CQ_RACE_SEED must be an unsigned integer"
 }
 
 prepare_topology()
@@ -71,8 +71,8 @@ run_cq_race_live_api()
 	local api=$1 workload=$2 memory_mode=$3
 	local mode=cq-race-drain-live
 	local round label output kernel_log summary status
-	local get_param=/sys/module/stub/parameters/get_pa_calls
-	local put_param=/sys/module/stub/parameters/put_pa_calls
+	local get_param=/sys/module/ubdio_stub/parameters/get_pa_calls
+	local put_param=/sys/module/ubdio_stub/parameters/put_pa_calls
 	local get_before=0 put_before=0 get_after put_after
 	local -a command common_options
 
@@ -87,33 +87,33 @@ run_cq_race_live_api()
 		[[ -r $get_param && -r $put_param ]] ||
 			die "stub PA-list counters are unavailable"
 	fi
-	if [[ $api == nds-c ]]; then
-		command=("$SCRIPT_DIR/nds_api_test" "${common_options[@]}")
-	elif [[ $api == nds-python ]]; then
-		command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
-			"$SCRIPT_DIR/python_nds_api_test.py" "${common_options[@]}")
+	if [[ $api == ubdio-c ]]; then
+		command=("$SCRIPT_DIR/ubdio_api_test" "${common_options[@]}")
+	elif [[ $api == ubdio-python ]]; then
+		command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
+			"$SCRIPT_DIR/python_ubdio_api_test.py" "${common_options[@]}")
 	else
 		die "unsupported cq-race api '$api'"
 	fi
 
-	for ((round = 1; round <= CQ_RACE_ROUNDS; round++)); do
+	for ((round = 1; round <= CQ_RACE_ROUUBDIO; round++)); do
 		label="$mode-$STRESS_MODE.$api.$memory_mode.r$round"
 		output="$WORK_DIR/$label.out"
 		kernel_log="$WORK_DIR/$label.dmesg"
 		summary="$WORK_DIR/$label.summary"
-		log "$STRESS_MODE: $api $memory_mode $mode round $round/$CQ_RACE_ROUNDS (overlap=${CQ_RACE_OVERLAP_MS}ms, no CRC)"
+		log "$STRESS_MODE: $api $memory_mode $mode round $round/$CQ_RACE_ROUUBDIO (overlap=${CQ_RACE_OVERLAP_MS}ms, no CRC)"
 		if [[ $memory_mode == registered ]]; then
 			get_before=$(<"$get_param")
 			put_before=$(<"$put_param")
 		fi
-		reset_p2p_stats
+		reset_ubdio_stats
 		dmesg -C
 		set +e
 		"${command[@]}" >"$output" 2>&1
 		status=$?
 		set -e
 		dmesg -c >"$kernel_log"
-		cat /sys/kernel/debug/p2p_device/summary >"$summary"
+		cat /sys/kernel/debug/ubdio_device/summary >"$summary"
 		cat "$output"
 		if (( status != 0 )); then
 			cat "$kernel_log" >&2
@@ -144,7 +144,7 @@ main()
 
 	(( $# == 0 )) || die "cq_race_test.sh does not accept positional arguments"
 	validate_options
-	init_work_dir "xds-cq-race-$STRESS_MODE"
+	init_work_dir "ubdio-cq-race-$STRESS_MODE"
 	trap cleanup EXIT
 
 	preflight
@@ -170,14 +170,14 @@ main()
 		--max-total-file-size "$max_total_file_size"
 	sync
 
-	log "live stress: workers=$CQ_RACE_WORKERS iterations=$CQ_RACE_ITERATIONS overlap_ms=$CQ_RACE_OVERLAP_MS rounds=$CQ_RACE_ROUNDS"
+	log "live stress: workers=$CQ_RACE_WORKERS iterations=$CQ_RACE_ITERATIONS overlap_ms=$CQ_RACE_OVERLAP_MS rounds=$CQ_RACE_ROUUBDIO"
 
-	for api in nds-c nds-python; do
+	for api in ubdio-c ubdio-python; do
 		for memory_mode in normal registered; do
 			run_cq_race_live_api "$api" "$workload" "$memory_mode"
 		done
 	done
-	log "$STRESS_MODE cq-race-drain-live concurrency stress passed (rounds=$CQ_RACE_ROUNDS overlap_ms=$CQ_RACE_OVERLAP_MS)"
+	log "$STRESS_MODE cq-race-drain-live concurrency stress passed (rounds=$CQ_RACE_ROUUBDIO overlap_ms=$CQ_RACE_OVERLAP_MS)"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

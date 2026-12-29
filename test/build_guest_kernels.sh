@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-CONFIG_FILE=${XDS_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
+CONFIG_FILE=${UBDIO_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
 if [[ ! -r $CONFIG_FILE ]]; then
 	printf 'remote test configuration is not readable: %s\n' \
 		"$CONFIG_FILE" >&2
@@ -12,14 +12,14 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-REMOTE_HOST=${XDS_REMOTE_HOST:?set XDS_REMOTE_HOST in "$CONFIG_FILE"}
-REMOTE_USER=${XDS_REMOTE_USER:?set XDS_REMOTE_USER in "$CONFIG_FILE"}
-REMOTE_PORT=${XDS_REMOTE_PORT:?set XDS_REMOTE_PORT in "$CONFIG_FILE"}
-GUEST_USER=${XDS_GUEST_USER:?set XDS_GUEST_USER in "$CONFIG_FILE"}
-GUEST_PORT=${XDS_GUEST_PORT:?set XDS_GUEST_PORT in "$CONFIG_FILE"}
-GUEST_KEY=${XDS_GUEST_KEY:?set XDS_GUEST_KEY in "$CONFIG_FILE"}
-GUEST_KSRC=${XDS_GUEST_KSRC:?set XDS_GUEST_KSRC in "$CONFIG_FILE"}
-BUILD_JOBS=${XDS_TEST_BUILD_JOBS:-16}
+REMOTE_HOST=${UBDIO_REMOTE_HOST:?set UBDIO_REMOTE_HOST in "$CONFIG_FILE"}
+REMOTE_USER=${UBDIO_REMOTE_USER:?set UBDIO_REMOTE_USER in "$CONFIG_FILE"}
+REMOTE_PORT=${UBDIO_REMOTE_PORT:?set UBDIO_REMOTE_PORT in "$CONFIG_FILE"}
+GUEST_USER=${UBDIO_GUEST_USER:?set UBDIO_GUEST_USER in "$CONFIG_FILE"}
+GUEST_PORT=${UBDIO_GUEST_PORT:?set UBDIO_GUEST_PORT in "$CONFIG_FILE"}
+GUEST_KEY=${UBDIO_GUEST_KEY:?set UBDIO_GUEST_KEY in "$CONFIG_FILE"}
+GUEST_KSRC=${UBDIO_GUEST_KSRC:?set UBDIO_GUEST_KSRC in "$CONFIG_FILE"}
+BUILD_JOBS=${UBDIO_TEST_BUILD_JOBS:-16}
 
 readonly REMOTE_TARGET=$REMOTE_USER@$REMOTE_HOST
 readonly -a REMOTE_SSH=(
@@ -61,7 +61,7 @@ cp .config "$base_config"
 
 for variant in nokasan kasan; do
 	cp "$base_config" .config
-	./scripts/config --set-str LOCALVERSION "-xds-$variant"
+	./scripts/config --set-str LOCALVERSION "-ubdio-$variant"
 	if [[ $variant == kasan ]]; then
 		./scripts/config --set-val CONFIG_KASAN y
 		./scripts/config --set-val CONFIG_KASAN_GENERIC y
@@ -84,7 +84,7 @@ BUILD_SCRIPT
 main()
 {
 	[[ $BUILD_JOBS =~ ^[1-9][0-9]*$ ]] || {
-		printf 'XDS_TEST_BUILD_JOBS must be positive\n' >&2
+		printf 'UBDIO_TEST_BUILD_JOBS must be positive\n' >&2
 		return 1
 	}
 	build_kernels

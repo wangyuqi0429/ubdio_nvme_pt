@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Physical Ascend: NDS bandwidth matrix via nds_bw_bench (same path as the C bench).
+# Physical Ascend: UBDIO bandwidth matrix via ubdio_bw_bench (same path as the C bench).
 #
 # No VM helpers / common.sh / stub CMB. Requires:
-#   - p2p_dev already loaded on the machine
+#   - ubdio already loaded on the machine
 #   - Ascend ACL env sourced (set_env.sh)
 #   - topology block device + writable data directory on the target FS
 #
@@ -12,7 +12,7 @@
 # LBAs. After every (bs,qd,mem,pattern) cell, those files are fully rewritten
 # with O_DIRECT urandom to displace NVMe controller read cache.
 #
-# With --concurrent, for each cell all NPUs run nds_bw_bench at once with a
+# With --concurrent, for each cell all NPUs run ubdio_bw_bench at once with a
 # start barrier. Primary ALL = sum(bytes)/max(bench_sec): same I/O window each
 # card times after the barrier (excludes ACL init / CRC teardown). Parent
 # go→last-exit wall and sum(mib_s) are contrast only.
@@ -20,7 +20,7 @@
 # Usage:
 #   source /usr/local/Ascend/ascend-toolkit/set_env.sh
 #   sudo -E ./test/npu_bw_matrix.sh \
-#     --topology /dev/nvme0n1 --data-dir /mnt/data/xds-bw \
+#     --topology /dev/nvme0n1 --data-dir /mnt/data/ubdio-bw \
 #     --npu-devices 0,1,2,3 \
 #     --bs-list 32K,128K,1M --qd-list 16,32,64 \
 #     --mem-mode register,noregister \
@@ -33,7 +33,7 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-BENCH=${NPU_BW_BENCH:-$SCRIPT_DIR/nds_bw_bench}
+BENCH=${NPU_BW_BENCH:-$SCRIPT_DIR/ubdio_bw_bench}
 
 TOPOLOGY=
 DATA_DIR=
@@ -60,7 +60,7 @@ usage()
 Usage: npu_bw_matrix.sh --topology DEV --data-dir DIR --npu-devices IDS [options]
 
 Required:
-  --topology DEV          NDS topology block device (passed to nds_bw_bench)
+  --topology DEV          UBDIO topology block device (passed to ubdio_bw_bench)
   --data-dir DIR          directory for per-NPU files (npu${id}.bin)
   --npu-devices LIST      comma list of NPU ids (e.g. 0,1,2,3)
 
@@ -70,7 +70,7 @@ Sweep options:
   --mem-mode LIST         register,noregister (default: register)
   --pattern LIST          sequential,random (default: sequential)
 
-Bench options (forwarded to nds_bw_bench):
+Bench options (forwarded to ubdio_bw_bench):
   --total-size SIZE       bytes per run / per-NPU file size (default: 1G)
   --runtime SEC           timed mode (overrides total-size budget for bench)
   --passes N              (default: 1)
@@ -80,10 +80,10 @@ Bench options (forwarded to nds_bw_bench):
 Run mode:
   --concurrent            for each (bs,qd,mem), start one bench per NPU in parallel
   --outdir DIR            results directory (default: ./npu-bw-results-<timestamp>)
-  --skip-build            do not rebuild nds_bw_bench
+  --skip-build            do not rebuild ubdio_bw_bench
   -h, --help              show this help
 
-Env overrides: ASCEND_ACL_LIB, NPU_BW_BENCH (path to nds_bw_bench binary).
+Env overrides: ASCEND_ACL_LIB, NPU_BW_BENCH (path to ubdio_bw_bench binary).
 EOF
 }
 
@@ -127,12 +127,12 @@ npu_file()
 build_bench()
 {
 	[[ $SKIP_BUILD == 1 ]] && return 0
-	[[ -x $BENCH ]] && [[ $BENCH -nt $SCRIPT_DIR/nds_bw_bench.c ]] && \
+	[[ -x $BENCH ]] && [[ $BENCH -nt $SCRIPT_DIR/ubdio_bw_bench.c ]] && \
 		[[ $BENCH -nt $SCRIPT_DIR/hbm_acl.c ]] && \
-		[[ $BENCH -nt $SCRIPT_DIR/../file_p2p/nds_api.c ]] && return 0
-	log "Building nds_bw_bench"
-	make -C "$SCRIPT_DIR" nds_bw_bench
-	BENCH=$SCRIPT_DIR/nds_bw_bench
+		[[ $BENCH -nt $SCRIPT_DIR/../file_ubdio/ubdio_api.c ]] && return 0
+	log "Building ubdio_bw_bench"
+	make -C "$SCRIPT_DIR" ubdio_bw_bench
+	BENCH=$SCRIPT_DIR/ubdio_bw_bench
 }
 
 poison_one_file()
@@ -325,9 +325,9 @@ wait_barrier_ready()
 	local dir=$1
 	local expect=$2
 	local ready=0
-	local deadline=$((SECONDS + 300))
+	local deadline=$((SECOUBDIO + 300))
 
-	while (( SECONDS < deadline )); do
+	while (( SECOUBDIO < deadline )); do
 		ready=$(find "$dir" -maxdepth 1 -name 'ready.*' 2>/dev/null | wc -l)
 		(( ready >= expect )) && return 0
 		sleep 0.05
@@ -438,7 +438,7 @@ run_cell_concurrent()
 write_summary()
 {
 	{
-		printf 'Physical NPU NDS bandwidth matrix (nds_bw_bench)\n'
+		printf 'Physical NPU UBDIO bandwidth matrix (ubdio_bw_bench)\n'
 		printf 'topology=%s data_dir=%s total=%s passes=%s runtime=%s verify_each=%s\n' \
 			"$TOPOLOGY" "$DATA_DIR" "$TOTAL_SIZE" "$PASSES" \
 			"${RUNTIME:-none}" "$VERIFY_EACH"
@@ -486,7 +486,7 @@ main()
 	[[ -n $NPU_DEVICES ]] || die "missing --npu-devices"
 	[[ -b $TOPOLOGY || -c $TOPOLOGY ]] || \
 		die "topology $TOPOLOGY is not a block/char device"
-	[[ -c /dev/p2p_device ]] || die "/dev/p2p_device missing; load p2p_dev first"
+	[[ -c /dev/ubdio_device ]] || die "/dev/ubdio_device missing; load ubdio first"
 	[[ -n ${ASCEND_ACL_LIB:-} || -n ${ASCEND_HOME:-} || -n ${ASCEND_AICPU_PATH:-} || -n ${LD_LIBRARY_PATH:-} ]] || \
 		log "warning: Ascend env vars not obvious; source set_env.sh and use sudo -E"
 
@@ -498,7 +498,7 @@ main()
 		>"$OUTDIR/results.tsv"
 
 	build_bench
-	[[ -x $BENCH ]] || die "nds_bw_bench not found at $BENCH (make -C test nds_bw_bench)"
+	[[ -x $BENCH ]] || die "ubdio_bw_bench not found at $BENCH (make -C test ubdio_bw_bench)"
 
 	ensure_data_files
 

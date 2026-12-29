@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-import file_p2p
+import file_ubdio
 
 MIXED_READ_CMB_OFFSET = 4 << 20
 
@@ -48,17 +48,17 @@ def main() -> int:
         parser.error("--source-offset is required for mixed I/O")
 
     op = (
-        file_p2p.P2P_IO_WRITE
+        file_ubdio.UBDIO_UAPI_IO_WRITE
         if args.op in ("write", "mixed")
-        else file_p2p.P2P_IO_READ
+        else file_ubdio.UBDIO_UAPI_IO_READ
     )
-    dev_fd = file_p2p.new_p2p_fd()
+    dev_fd = file_ubdio.new_ubdio_fd()
     if dev_fd < 0:
-        raise RuntimeError(f"new_p2p_fd returned {dev_fd}")
+        raise RuntimeError(f"new_ubdio_fd returned {dev_fd}")
 
     reg_range = None
     try:
-        require("add_topo", file_p2p.add_topo(dev_fd, args.topology))
+        require("add_topo", file_ubdio.add_topo(dev_fd, args.topology))
         flags = 0
         mem_fd = -1
         if args.registered_mem:
@@ -66,11 +66,11 @@ def main() -> int:
             if args.op == "mixed":
                 register_length += MIXED_READ_CMB_OFFSET
             reg_range = (args.cmb_va, register_length)
-            require("register_mem", file_p2p.register_mem(dev_fd, [reg_range]))
-            flags = file_p2p.P2P_IO_F_REGISTERED_MEM
+            require("register_mem", file_ubdio.register_mem(dev_fd, [reg_range]))
+            flags = file_ubdio.UBDIO_UAPI_IO_F_REGISTERED_MEM
             mem_fd = dev_fd
 
-        result = file_p2p.rw_file(
+        result = file_ubdio.rw_file(
             dev_fd,
             op,
             args.target,
@@ -80,28 +80,28 @@ def main() -> int:
             flags,
         )
         if not result and args.op == "mixed":
-            result = file_p2p.rw_file(
+            result = file_ubdio.rw_file(
                 dev_fd,
-                file_p2p.P2P_IO_READ,
+                file_ubdio.UBDIO_UAPI_IO_READ,
                 args.target,
                 args.source_offset,
                 make_iovs(args.cmb_va + MIXED_READ_CMB_OFFSET, args.length),
                 mem_fd,
                 flags,
             )
-        drain_result = file_p2p.drain_io(dev_fd)
+        drain_result = file_ubdio.drain_io(dev_fd)
         require("rw_file", result)
         require("drain_io", drain_result)
         if reg_range is not None:
             require(
                 "unregister_mem",
-                file_p2p.unregister_mem(dev_fd, [reg_range]),
+                file_ubdio.unregister_mem(dev_fd, [reg_range]),
             )
             reg_range = None
     finally:
         if reg_range is not None:
-            file_p2p.unregister_mem(dev_fd, [reg_range])
-        file_p2p.close_p2p_fd(dev_fd)
+            file_ubdio.unregister_mem(dev_fd, [reg_range])
+        file_ubdio.close_ubdio_fd(dev_fd)
 
     print(f"api=python case={args.op} ret=0 expected=0")
     return 0

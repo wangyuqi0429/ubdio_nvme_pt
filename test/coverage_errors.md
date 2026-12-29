@@ -12,10 +12,10 @@ Their per-case results and kernel logs are saved as `coverage-errors-*.c.rejecti
 artifacts and included in the regular report. These modes require neither gcov
 nor fault injection; `coverage_faults.py` remains a separate optional run.
 
-Run as root on an idle disposable VM with the CMB stub and p2p_dev loaded.
+Run as root on an idle disposable VM with the CMB stub and ubdio loaded.
 The target must be an unmounted, direct NVMe namespace. All test I/O is a
 512-byte read; the stub must map a valid CMB buffer. Allocation injection is
-filtered to the test task and p2p_dev stack frames. NVMe injection is namespace
+filtered to the test task and ubdio stack frames. NVMe injection is namespace
 scoped because completion may run outside the submitting task. The script
 restores changed debugfs settings in `finally`; unsupported interfaces are
 reported as SKIP. Consumed faults with successful operations are distinguished
@@ -28,7 +28,7 @@ sudo python3 test/coverage_faults.py ./test/coverage_errors /dev/nvme0n1
 
 Kernel requirements: DEBUG_FS, FAULT_INJECTION, FAULT_INJECTION_DEBUG_FS,
 FAULT_INJECTION_STACKTRACE_FILTER, FAILSLAB and FAIL_PAGE_ALLOC. Coverage also
-requires GCOV_KERNEL and GCOV_PROFILE for dev.o, topo.o, debugfs.o and mem.o.
+requires GCOV_KERNEL and GCOV_PROFILE for ubdio_dev.o, ubdio_topo.o, ubdio_debugfs.o and ubdio_mem.o.
 KASAN is optional. NVMe status 6 is INTERNAL_ERROR, producing EIO; status 1
 (INVALID_OPCODE) produces EOPNOTSUPP on the tested kernel.
 
@@ -36,14 +36,14 @@ The small linear-map test additionally covers submission rejection, error
 propagation through drain, and closing with an unconsumed failed event:
 
 ```sh
-sudo dmsetup create xds-coverage --table '0 128 linear /dev/nvme0n1 0'
-sudo env XDS_COMPONENT=/dev/nvme0n1 ./test/coverage_errors /dev/mapper/xds-coverage range
-sudo dmsetup remove --retry xds-coverage
+sudo dmsetup create ubdio-coverage --table '0 128 linear /dev/nvme0n1 0'
+sudo env UBDIO_COMPONENT=/dev/nvme0n1 ./test/coverage_errors /dev/mapper/ubdio-coverage range
+sudo dmsetup remove --retry ubdio-coverage
 ```
 
 Topology release is deferred; `--retry` allows it to finish before removing the
 mapping. To check the absent-provider load failure, unload both modules and
-verify that loading p2p_dev fails with ENODEV. Collect gcov after module unload,
+verify that loading ubdio fails with ENODEV. Collect gcov after module unload,
 before replacing the matching .gcno files; preserve/reset counters between runs.
 
 Measured on release_1 `8bd8c1f`, Linux 6.6.0-xds-nokasan-gcov: 47 effective slab

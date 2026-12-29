@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
-CONFIG_FILE=${XDS_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
+CONFIG_FILE=${UBDIO_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
 if [[ ! -r $CONFIG_FILE ]]; then
 	printf 'remote test configuration is not readable: %s\n' \
 		"$CONFIG_FILE" >&2
@@ -13,20 +13,20 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-REMOTE_HOST=${XDS_REMOTE_HOST:?set XDS_REMOTE_HOST in "$CONFIG_FILE"}
-REMOTE_USER=${XDS_REMOTE_USER:?set XDS_REMOTE_USER in "$CONFIG_FILE"}
-REMOTE_PORT=${XDS_REMOTE_PORT:?set XDS_REMOTE_PORT in "$CONFIG_FILE"}
-GUEST_USER=${XDS_GUEST_USER:?set XDS_GUEST_USER in "$CONFIG_FILE"}
-GUEST_PORT=${XDS_GUEST_PORT:?set XDS_GUEST_PORT in "$CONFIG_FILE"}
-GUEST_KEY=${XDS_GUEST_KEY:?set XDS_GUEST_KEY in "$CONFIG_FILE"}
-GUEST_REPO=${XDS_GUEST_REPO:?set XDS_GUEST_REPO in "$CONFIG_FILE"}
-GUEST_KSRC=${XDS_GUEST_KSRC:?set XDS_GUEST_KSRC in "$CONFIG_FILE"}
-GUEST_DEV_1=${XDS_GUEST_DEV_1:?set XDS_GUEST_DEV_1 in "$CONFIG_FILE"}
-GUEST_DEV_2=${XDS_GUEST_DEV_2:?set XDS_GUEST_DEV_2 in "$CONFIG_FILE"}
-KERNEL_BASE_VERSION=${XDS_KERNEL_BASE_VERSION:-6.6.0}
-BUILD_KERNELS=${XDS_MATRIX_BUILD_KERNELS:-0}
+REMOTE_HOST=${UBDIO_REMOTE_HOST:?set UBDIO_REMOTE_HOST in "$CONFIG_FILE"}
+REMOTE_USER=${UBDIO_REMOTE_USER:?set UBDIO_REMOTE_USER in "$CONFIG_FILE"}
+REMOTE_PORT=${UBDIO_REMOTE_PORT:?set UBDIO_REMOTE_PORT in "$CONFIG_FILE"}
+GUEST_USER=${UBDIO_GUEST_USER:?set UBDIO_GUEST_USER in "$CONFIG_FILE"}
+GUEST_PORT=${UBDIO_GUEST_PORT:?set UBDIO_GUEST_PORT in "$CONFIG_FILE"}
+GUEST_KEY=${UBDIO_GUEST_KEY:?set UBDIO_GUEST_KEY in "$CONFIG_FILE"}
+GUEST_REPO=${UBDIO_GUEST_REPO:?set UBDIO_GUEST_REPO in "$CONFIG_FILE"}
+GUEST_KSRC=${UBDIO_GUEST_KSRC:?set UBDIO_GUEST_KSRC in "$CONFIG_FILE"}
+GUEST_DEV_1=${UBDIO_GUEST_DEV_1:?set UBDIO_GUEST_DEV_1 in "$CONFIG_FILE"}
+GUEST_DEV_2=${UBDIO_GUEST_DEV_2:?set UBDIO_GUEST_DEV_2 in "$CONFIG_FILE"}
+KERNEL_BASE_VERSION=${UBDIO_KERNEL_BASE_VERSION:-6.6.0}
+BUILD_KERNELS=${UBDIO_MATRIX_BUILD_KERNELS:-0}
 MATRIX_STRESS_ITERATIONS=16
-SSH_CONFIG=${XDS_SSH_CONFIG:-/dev/null}
+SSH_CONFIG=${UBDIO_SSH_CONFIG:-/dev/null}
 
 readonly REMOTE_TARGET=$REMOTE_USER@$REMOTE_HOST
 readonly -a REMOTE_SSH=(
@@ -40,7 +40,7 @@ readonly -a REMOTE_SSH=(
 )
 
 NOW=$(date -u +%Y%m%dT%H%M%SZ)
-RESULT_BASE=${XDS_RESULT_DIR:-/tmp/xds-matrix-$NOW}
+RESULT_BASE=${UBDIO_RESULT_DIR:-/tmp/ubdio-matrix-$NOW}
 mkdir -p "$RESULT_BASE"
 RESULT_BASE=$(cd -- "$RESULT_BASE" && pwd)
 
@@ -69,7 +69,7 @@ sync_repo()
 	local ssh_transport
 
 	log "syncing $REPO_ROOT to the guest"
-	"${REMOTE_SSH[@]}" mkdir -p /tmp/xds-sync
+	"${REMOTE_SSH[@]}" mkdir -p /tmp/ubdio-sync
 	printf -v ssh_transport \
 		'ssh -F %q -p %q -o BatchMode=yes -o ConnectTimeout=20 ' \
 		"$SSH_CONFIG" "$REMOTE_PORT"
@@ -78,7 +78,7 @@ sync_repo()
 		--exclude=.git \
 		--exclude=.vimrc \
 		--exclude=__pycache__ \
-		--exclude=file_p2p/build \
+		--exclude=file_ubdio/build \
 		--exclude='*.o' \
 		--exclude='*.ko' \
 		--exclude='*.mod' \
@@ -87,7 +87,7 @@ sync_repo()
 		--exclude=Module.symvers \
 		--exclude=modules.order \
 		-e "$ssh_transport" \
-		"$REPO_ROOT/" "$REMOTE_TARGET:/tmp/xds-sync/"
+		"$REPO_ROOT/" "$REMOTE_TARGET:/tmp/ubdio-sync/"
 	"${REMOTE_SSH[@]}" bash -s -- \
 		"$GUEST_KEY" "$GUEST_PORT" "$GUEST_USER" \
 		"$GUEST_REPO" <<'SYNC_SCRIPT'
@@ -102,21 +102,21 @@ transport+=" -o BatchMode=yes -o StrictHostKeyChecking=no"
 transport+=" -o UserKnownHostsFile=/dev/null"
 rsync -a --delete -e "$transport" \
 	--rsync-path='sudo rsync' \
-	/tmp/xds-sync/ "$user@127.0.0.1:$repo/"
+	/tmp/ubdio-sync/ "$user@127.0.0.1:$repo/"
 SYNC_SCRIPT
 }
 
 boot_kernel()
 {
 	local variant=$1
-	local version="$KERNEL_BASE_VERSION-xds-$variant"
+	local version="$KERNEL_BASE_VERSION-ubdio-$variant"
 
 	log "booting $version"
 	guest_exec sudo grubby --set-default "/boot/vmlinuz-$version"
 	guest_exec sudo shutdown -r now >/dev/null 2>&1 || true
 
-	local deadline=$((SECONDS + 300))
-	while (( SECONDS < deadline )); do
+	local deadline=$((SECOUBDIO + 300))
+	while (( SECOUBDIO < deadline )); do
 		if guest_exec true >/dev/null 2>&1; then
 			local actual
 
@@ -137,7 +137,7 @@ boot_kernel()
 prepare_guest()
 {
 	local variant=$1
-	local version="$KERNEL_BASE_VERSION-xds-$variant"
+	local version="$KERNEL_BASE_VERSION-ubdio-$variant"
 
 	log "preparing module build tree for $version"
 	guest_exec bash -s -- \
@@ -174,9 +174,9 @@ make modules_prepare
 cd "$repo"
 sudo make clean
 sudo make
-vermagic=$(modinfo -F vermagic "$repo/stub.ko")
+vermagic=$(modinfo -F vermagic "$repo/ubdio_stub.ko")
 if [[ $vermagic != "$version "* ]]; then
-	printf 'stub.ko vermagic mismatch: %s, expected %s\n' \
+	printf 'ubdio_stub.ko vermagic mismatch: %s, expected %s\n' \
 		"$vermagic" "$version" >&2
 	exit 1
 fi
@@ -236,10 +236,10 @@ run_suite()
 	started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	set +e
 	guest_exec sudo -n env \
-		"XDS_DEV_1=$GUEST_DEV_1" \
-		"XDS_DEV_2=$GUEST_DEV_2" \
+		"UBDIO_DEV_1=$GUEST_DEV_1" \
+		"UBDIO_DEV_2=$GUEST_DEV_2" \
 		"KSRC=$GUEST_KSRC" \
-		"XDS_TEST_KEEP_WORKDIR=1" \
+		"UBDIO_TEST_KEEP_WORKDIR=1" \
 		"$@" \
 		"$GUEST_REPO/test/$script" 2>&1 |
 		tee "$test_log"
@@ -296,10 +296,10 @@ download_guest_artifacts()
 	local guest_artifacts
 
 	guest_artifacts=$(
-		sed -n 's/^XDS test artifacts: //p' "$test_log" |
+		sed -n 's/^UBDIO test artifacts: //p' "$test_log" |
 			tail -n 1
 	)
-	if [[ ! $guest_artifacts =~ ^/tmp/xds-[[:alnum:]-]+\.[[:alnum:]]+$ ]]; then
+	if [[ ! $guest_artifacts =~ ^/tmp/ubdio-[[:alnum:]-]+\.[[:alnum:]]+$ ]]; then
 		printf '%s/%s did not report a retained artifact path\n' \
 			"$variant" "$suite" >&2
 		return 1
@@ -320,16 +320,16 @@ run_variant()
 	prepare_guest "$variant"
 	save_kernel_identity "$variant"
 	run_suite "$variant" basic basic_test.sh \
-		"XDS_BASIC_PROFILE=${XDS_BASIC_PROFILE:-quick}"
+		"UBDIO_BASIC_PROFILE=${UBDIO_BASIC_PROFILE:-quick}"
 	download_guest_artifacts "$variant" basic
 
 	# Match the coverage-based default in run_all_tests_in_vm.sh.
 	run_suite "$variant" stress-raid0 stress_test.sh \
-		"XDS_STRESS_MODE=raid0" \
-		"XDS_STRESS_ITERATIONS=$MATRIX_STRESS_ITERATIONS"
+		"UBDIO_STRESS_MODE=raid0" \
+		"UBDIO_STRESS_ITERATIONS=$MATRIX_STRESS_ITERATIONS"
 	download_guest_artifacts "$variant" stress-raid0
 	run_suite "$variant" cq-check-raid0 cq_check_test.sh \
-		"XDS_STRESS_MODE=raid0"
+		"UBDIO_STRESS_MODE=raid0"
 	download_guest_artifacts "$variant" cq-check-raid0
 }
 
@@ -348,7 +348,7 @@ main()
 	if [[ $BUILD_KERNELS == 1 ]]; then
 		"$SCRIPT_DIR/build_guest_kernels.sh"
 	elif [[ $BUILD_KERNELS != 0 ]]; then
-		printf 'XDS_MATRIX_BUILD_KERNELS must be 0 or 1\n' >&2
+		printf 'UBDIO_MATRIX_BUILD_KERNELS must be 0 or 1\n' >&2
 		return 1
 	fi
 

@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-CONFIG_FILE=${XDS_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
+CONFIG_FILE=${UBDIO_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
 if [[ ! -r $CONFIG_FILE ]]; then
 	printf 'remote test configuration is not readable: %s\n' \
 		"$CONFIG_FILE" >&2
@@ -15,18 +15,18 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-REMOTE_HOST=${XDS_REMOTE_HOST:?set XDS_REMOTE_HOST in "$CONFIG_FILE"}
-REMOTE_USER=${XDS_REMOTE_USER:?set XDS_REMOTE_USER in "$CONFIG_FILE"}
-REMOTE_PORT=${XDS_REMOTE_PORT:?set XDS_REMOTE_PORT in "$CONFIG_FILE"}
-REMOTE_RUN_DIR=${XDS_REMOTE_RUN_DIR:?set XDS_REMOTE_RUN_DIR in "$CONFIG_FILE"}
-REMOTE_LAUNCHER=${XDS_REMOTE_LAUNCHER:?set XDS_REMOTE_LAUNCHER in "$CONFIG_FILE"}
-REMOTE_PID_FILE=${XDS_REMOTE_PID_FILE:?set XDS_REMOTE_PID_FILE in "$CONFIG_FILE"}
-REMOTE_MONITOR=${XDS_REMOTE_MONITOR:?set XDS_REMOTE_MONITOR in "$CONFIG_FILE"}
-GUEST_USER=${XDS_GUEST_USER:?set XDS_GUEST_USER in "$CONFIG_FILE"}
-GUEST_PORT=${XDS_GUEST_PORT:?set XDS_GUEST_PORT in "$CONFIG_FILE"}
-GUEST_KEY=${XDS_GUEST_KEY:?set XDS_GUEST_KEY in "$CONFIG_FILE"}
-WAIT_TIMEOUT=${XDS_VM_WAIT_TIMEOUT:?set XDS_VM_WAIT_TIMEOUT in "$CONFIG_FILE"}
-SSH_CONFIG=${XDS_SSH_CONFIG:-/dev/null}
+REMOTE_HOST=${UBDIO_REMOTE_HOST:?set UBDIO_REMOTE_HOST in "$CONFIG_FILE"}
+REMOTE_USER=${UBDIO_REMOTE_USER:?set UBDIO_REMOTE_USER in "$CONFIG_FILE"}
+REMOTE_PORT=${UBDIO_REMOTE_PORT:?set UBDIO_REMOTE_PORT in "$CONFIG_FILE"}
+REMOTE_RUN_DIR=${UBDIO_REMOTE_RUN_DIR:?set UBDIO_REMOTE_RUN_DIR in "$CONFIG_FILE"}
+REMOTE_LAUNCHER=${UBDIO_REMOTE_LAUNCHER:?set UBDIO_REMOTE_LAUNCHER in "$CONFIG_FILE"}
+REMOTE_PID_FILE=${UBDIO_REMOTE_PID_FILE:?set UBDIO_REMOTE_PID_FILE in "$CONFIG_FILE"}
+REMOTE_MONITOR=${UBDIO_REMOTE_MONITOR:?set UBDIO_REMOTE_MONITOR in "$CONFIG_FILE"}
+GUEST_USER=${UBDIO_GUEST_USER:?set UBDIO_GUEST_USER in "$CONFIG_FILE"}
+GUEST_PORT=${UBDIO_GUEST_PORT:?set UBDIO_GUEST_PORT in "$CONFIG_FILE"}
+GUEST_KEY=${UBDIO_GUEST_KEY:?set UBDIO_GUEST_KEY in "$CONFIG_FILE"}
+WAIT_TIMEOUT=${UBDIO_VM_WAIT_TIMEOUT:?set UBDIO_VM_WAIT_TIMEOUT in "$CONFIG_FILE"}
+SSH_CONFIG=${UBDIO_SSH_CONFIG:-/dev/null}
 
 readonly REMOTE_TARGET=$REMOTE_USER@$REMOTE_HOST
 readonly -a REMOTE_SSH=(
@@ -88,8 +88,8 @@ if [[ -r $pid_file ]]; then
 fi
 
 if pgrep -u "$(id -u)" -f \
-	'qemu-system-x86_64.*-name[[:space:]]+xds-kvm-test' >/dev/null; then
-	printf 'an xds-kvm-test QEMU process exists without a valid pid file\n' >&2
+	'qemu-system-x86_64.*-name[[:space:]]+ubdio-kvm-test' >/dev/null; then
+	printf 'an ubdio-kvm-test QEMU process exists without a valid pid file\n' >&2
 	exit 1
 fi
 
@@ -105,8 +105,8 @@ printf 'started VM with pid %s\n' "$pid"
 REMOTE_SCRIPT
 
 log "waiting up to ${WAIT_TIMEOUT}s for guest SSH"
-deadline=$((SECONDS + WAIT_TIMEOUT))
-while (( SECONDS < deadline )); do
+deadline=$((SECOUBDIO + WAIT_TIMEOUT))
+while (( SECOUBDIO < deadline )); do
 	if guest_exec true >/dev/null 2>&1; then
 		log "guest is ready"
 		guest_exec bash -c \

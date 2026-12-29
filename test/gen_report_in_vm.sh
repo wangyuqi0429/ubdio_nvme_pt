@@ -3,21 +3,21 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-RESULT_ROOT=${XDS_RESULT_ROOT:-$HOME/xds-matrix-results}
-REPORT_PATH=${XDS_REPORT_PATH:-$RESULT_ROOT/report.md}
+RESULT_ROOT=${UBDIO_RESULT_ROOT:-$HOME/ubdio-matrix-results}
+REPORT_PATH=${UBDIO_REPORT_PATH:-$RESULT_ROOT/report.md}
 
 usage()
 {
 	cat <<EOF
 Usage:
-  [XDS_RESULT_ROOT=PATH] [XDS_REPORT_PATH=PATH] $0
+  [UBDIO_RESULT_ROOT=PATH] [UBDIO_REPORT_PATH=PATH] $0
 
 Generate one Markdown report after run_all_tests_in_vm.sh has populated the
-kasan/ and nokasan/ directories under XDS_RESULT_ROOT.
+kasan/ and nokasan/ directories under UBDIO_RESULT_ROOT.
 
 Optional:
-  XDS_RESULT_ROOT  Matrix result root (default: \$HOME/xds-matrix-results)
-  XDS_REPORT_PATH  Markdown output path (default: RESULT_ROOT/report.md)
+  UBDIO_RESULT_ROOT  Matrix result root (default: \$HOME/ubdio-matrix-results)
+  UBDIO_REPORT_PATH  Markdown output path (default: RESULT_ROOT/report.md)
 EOF
 }
 

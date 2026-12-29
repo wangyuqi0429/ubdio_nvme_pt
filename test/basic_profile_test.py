@@ -49,7 +49,7 @@ def collect(profile: str):
     with tempfile.TemporaryDirectory() as tmp:
         result = subprocess.run(
             ["bash", "-c", SCRIPT, "test", str(RUNNER), tmp],
-            env=dict(os.environ, XDS_BASIC_PROFILE=profile),
+            env=dict(os.environ, UBDIO_BASIC_PROFILE=profile),
             text=True, capture_output=True, check=True,
         )
         manifests = {
@@ -74,7 +74,7 @@ class BasicProfileTest(unittest.TestCase):
         fixture = "/work/mnt/data/completion-length.dat"
         expected = [
             f"PATTERN {fixture} 1048576",
-            "LOGGED direct-ext4-4096-length.nds-c.single /test/nds_api_test "
+            "LOGGED direct-ext4-4096-length.ubdio-c.single /test/ubdio_api_test "
             f"--topology {fixture} --mode completion-length",
         ]
         self.assertEqual(self.quick_completion, expected)
@@ -83,11 +83,11 @@ class BasicProfileTest(unittest.TestCase):
     def test_full_preserves_exhaustive_matrix(self):
         expected = {
             f"{label}.{api}.single.tsv"
-            for label in BLOCK_LABELS for api in ("c", "python", "nds-c", "nds-python")
+            for label in BLOCK_LABELS for api in ("c", "python", "ubdio-c", "ubdio-python")
         } | {
             f"{label}-ext4-{size}.{api}.{mode}.tsv"
             for label in FS_LABELS for size in (1024, 2048, 4096)
-            for api in ("c", "python", "nds-c", "nds-python")
+            for api in ("c", "python", "ubdio-c", "ubdio-python")
             for mode in ("single", "queued", "threaded")
         }
         self.assertEqual(set(self.full), expected)
@@ -96,15 +96,15 @@ class BasicProfileTest(unittest.TestCase):
 
     def test_quick_preserves_topologies_and_api_families(self):
         for label in BLOCK_LABELS:
-            for api in ("c", "nds-c"):
+            for api in ("c", "ubdio-c"):
                 self.assertIn(f"{label}.{api}.single.tsv", self.quick)
         for label in FS_LABELS:
-            for api in ("c", "nds-c"):
+            for api in ("c", "ubdio-c"):
                 self.assertIn(f"{label}-ext4-4096.{api}.single.tsv", self.quick)
         for size in (1024, 2048):
-            for api in ("c", "nds-c"):
+            for api in ("c", "ubdio-c"):
                 self.assertIn(f"direct-ext4-{size}.{api}.single.tsv", self.quick)
-        for api in ("c", "python", "nds-c", "nds-python"):
+        for api in ("c", "python", "ubdio-c", "ubdio-python"):
             for label in ("direct-nsid-1", "raid0"):
                 self.assertIn(f"{label}.{api}.single.tsv", self.quick)
             for mode in ("single", "queued", "threaded"):
@@ -123,11 +123,11 @@ class BasicProfileTest(unittest.TestCase):
         result = subprocess.run(
             ["bash", "-c", 'source "$1"; preflight() { echo BAD; }; main',
              "test", str(RUNNER)],
-            env=dict(os.environ, XDS_BASIC_PROFILE="invalid"),
+            env=dict(os.environ, UBDIO_BASIC_PROFILE="invalid"),
             text=True, capture_output=True,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("XDS_BASIC_PROFILE must be quick or full", result.stderr)
+        self.assertIn("UBDIO_BASIC_PROFILE must be quick or full", result.stderr)
         self.assertNotIn("BAD", result.stdout)
 
 

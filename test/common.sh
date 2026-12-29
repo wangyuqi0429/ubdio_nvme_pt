@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Shared helpers for the destructive XDS prepared-VM tests.  Entry points must
+# Shared helpers for the destructive UBDIO prepared-VM tests.  Entry points must
 # enable their preferred shell options before sourcing this file.
 
 readonly SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -8,21 +8,21 @@ readonly REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 readonly CMB_SIZE=$((1024 << 20))
 readonly CMB_MAX_PAGES=$((CMB_SIZE >> 12))
 readonly NS_SIZE=$((64 << 20))
-readonly STUB_PAGE_SIZE=$((2 << 20))
+readonly UBDIO_STUB_PAGE_SIZE=$((2 << 20))
 readonly DM_DATA_OFFSET=$((1 << 20))
 readonly DM_DATA_OFFSET_SECTORS=$((DM_DATA_OFFSET / 512))
 readonly PART1_START_SECTORS=2048
 readonly PART2_START_SECTORS=4096
 readonly PART_SIZE_SECTORS=$((60 * 1024 * 1024 / 512))
-readonly DM_NAME=xds_linear
+readonly DM_NAME=ubdio_linear
 readonly DM_PATH=/dev/mapper/$DM_NAME
-readonly MD_DEV=/dev/md/xds_test
+readonly MD_DEV=/dev/md/ubdio_test
 readonly LOOP_SIZE=$((48 << 20))
 
-WORK_BASE=${XDS_TEST_WORKDIR:-}
+WORK_BASE=${UBDIO_TEST_WORKDIR:-}
 WORK_DIR=
-KEEP_WORK_DIR=${XDS_TEST_KEEP_WORKDIR:-0}
-BUILD_JOBS=${XDS_TEST_BUILD_JOBS:-8}
+KEEP_WORK_DIR=${UBDIO_TEST_KEEP_WORKDIR:-0}
+BUILD_JOBS=${UBDIO_TEST_BUILD_JOBS:-8}
 DEV1=
 DEV2=
 CTRL_NAME=
@@ -47,7 +47,7 @@ log()
 
 die()
 {
-	printf '%s: %s\n' "${TEST_NAME:-xds_test}" "$*" >&2
+	printf '%s: %s\n' "${TEST_NAME:-ubdio_test}" "$*" >&2
 	return 1
 }
 
@@ -108,8 +108,8 @@ cleanup()
 	trap - EXIT
 	cleanup_storage
 	set +e
-	rmmod p2p_dev >/dev/null 2>&1
-	rmmod stub >/dev/null 2>&1
+	rmmod ubdio >/dev/null 2>&1
+	rmmod ubdio_stub >/dev/null 2>&1
 	if (( DEBUGFS_MOUNTED )); then
 		umount /sys/kernel/debug >/dev/null 2>&1
 	fi
@@ -118,7 +118,7 @@ cleanup()
 	if (( status == 0 )) && [[ $KEEP_WORK_DIR != 1 ]]; then
 		rm -rf -- "$WORK_DIR"
 	else
-		printf 'XDS test artifacts: %s\n' "$WORK_DIR" >&2
+		printf 'UBDIO test artifacts: %s\n' "$WORK_DIR" >&2
 	fi
 	exit "$status"
 }
@@ -199,16 +199,16 @@ preflight()
 	local bar_start bar_end bar_flags bar_size cmbloc cmbsz cmb_sqes
 
 	[[ $EUID -eq 0 ]] || die "run as root"
-	: "${XDS_DEV_1:?XDS_DEV_1 must name the first disposable NVMe namespace}"
-	: "${XDS_DEV_2:?XDS_DEV_2 must name the second disposable NVMe namespace}"
+	: "${UBDIO_DEV_1:?UBDIO_DEV_1 must name the first disposable NVMe namespace}"
+	: "${UBDIO_DEV_2:?UBDIO_DEV_2 must name the second disposable NVMe namespace}"
 	[[ $BUILD_JOBS =~ ^[1-9][0-9]*$ ]] ||
-		die "XDS_TEST_BUILD_JOBS must be a positive integer"
+		die "UBDIO_TEST_BUILD_JOBS must be a positive integer"
 	require_commands
 
-	DEV1=$(readlink -f -- "$XDS_DEV_1")
-	DEV2=$(readlink -f -- "$XDS_DEV_2")
-	[[ -b $DEV1 && -b $DEV2 ]] || die "XDS_DEV_1 and XDS_DEV_2 must be block devices"
-	[[ $DEV1 != "$DEV2" ]] || die "XDS_DEV_1 and XDS_DEV_2 must differ"
+	DEV1=$(readlink -f -- "$UBDIO_DEV_1")
+	DEV2=$(readlink -f -- "$UBDIO_DEV_2")
+	[[ -b $DEV1 && -b $DEV2 ]] || die "UBDIO_DEV_1 and UBDIO_DEV_2 must be block devices"
+	[[ $DEV1 != "$DEV2" ]] || die "UBDIO_DEV_1 and UBDIO_DEV_2 must differ"
 	name1=${DEV1##*/}
 	name2=${DEV2##*/}
 	[[ $name1 =~ ^nvme([0-9]+)n([0-9]+)$ ]] || die "$DEV1 is not a whole NVMe namespace"
@@ -252,7 +252,7 @@ preflight()
 	[[ $BAR2_START -gt 0 && $bar_size -ge $CMB_SIZE ]] ||
 		die "BAR2 must provide at least 128 MiB of active CMB space"
 	(( bar_flags & 0x200 )) || die "BAR2 is not a memory resource"
-	(( BAR2_START % STUB_PAGE_SIZE == 0 )) || die "BAR2 is not 2 MiB aligned"
+	(( BAR2_START % UBDIO_STUB_PAGE_SIZE == 0 )) || die "BAR2 is not 2 MiB aligned"
 
 	KSRC=${KSRC:-/lib/modules/$(uname -r)/build}
 	[[ -d $KSRC ]] || die "kernel build tree $KSRC does not exist"
@@ -290,11 +290,11 @@ build_all()
 	make -C "$REPO_ROOT" -j"$BUILD_JOBS" W=1 "${second_flags[@]}"
 	make -C "$REPO_ROOT" -j"$BUILD_JOBS" test
 	(
-		cd "$REPO_ROOT/file_p2p"
+		cd "$REPO_ROOT/file_ubdio"
 		python3 setup.py build_ext --inplace --force
 	)
-	PYTHONPATH="$REPO_ROOT/file_p2p" python3 -c 'import file_p2p'
-	PYTHONPATH="$REPO_ROOT/file_p2p" python3 -c 'import nds'
+	PYTHONPATH="$REPO_ROOT/file_ubdio" python3 -c 'import file_ubdio'
+	PYTHONPATH="$REPO_ROOT/file_ubdio" python3 -c 'import ubdio'
 }
 
 crc_self_test()
@@ -312,18 +312,18 @@ crc_self_test()
 save_kernel_identity()
 {
 	local info="$WORK_DIR/kernel.info"
-	local kernel_variant=${XDS_KERNEL_VARIANT:-}
+	local kernel_variant=${UBDIO_KERNEL_VARIANT:-}
 	local kernel_version kasan_config
 
 	kernel_version=$(uname -r)
 	if [[ -n $kernel_variant ]]; then
 		case $kernel_variant in
 			kasan | nokasan) ;;
-			*) die "XDS_KERNEL_VARIANT must be kasan or nokasan" ;;
+			*) die "UBDIO_KERNEL_VARIANT must be kasan or nokasan" ;;
 		esac
-	elif [[ $kernel_version == *xds-kasan ]]; then
+	elif [[ $kernel_version == *ubdio-kasan ]]; then
 		kernel_variant=kasan
-	elif [[ $kernel_version == *xds-nokasan ]]; then
+	elif [[ $kernel_version == *ubdio-nokasan ]]; then
 		kernel_variant=nokasan
 	fi
 	kasan_config=$(
@@ -355,19 +355,19 @@ save_kernel_identity()
 load_modules()
 {
 	log "Loading CMB stub at PA 0x$(printf '%x' "$BAR2_START")"
-	rmmod p2p_dev >/dev/null 2>&1 || true
-	rmmod stub >/dev/null 2>&1 || true
-	insmod "$REPO_ROOT/stub.ko" base_pa="$BAR2_START" max_pages="$CMB_MAX_PAGES"
-	insmod "$REPO_ROOT/p2p_dev.ko"
-	[[ -c /dev/p2p_device ]] || die "/dev/p2p_device was not created"
-	chmod 600 /dev/p2p_device
+	rmmod ubdio >/dev/null 2>&1 || true
+	rmmod ubdio_stub >/dev/null 2>&1 || true
+	insmod "$REPO_ROOT/ubdio_stub.ko" base_pa="$BAR2_START" max_pages="$CMB_MAX_PAGES"
+	insmod "$REPO_ROOT/ubdio.ko"
+	[[ -c /dev/ubdio_device ]] || die "/dev/ubdio_device was not created"
+	chmod 600 /dev/ubdio_device
 
 	if ! mountpoint -q /sys/kernel/debug; then
 		mount -t debugfs debugfs /sys/kernel/debug
 		DEBUGFS_MOUNTED=1
 	fi
-	[[ -w /sys/kernel/debug/p2p_device/summary ]] ||
-		die "p2p debugfs summary is unavailable"
+	[[ -w /sys/kernel/debug/ubdio_device/summary ]] ||
+		die "ubdio debugfs summary is unavailable"
 }
 
 next_seed()
@@ -393,15 +393,15 @@ append_case()
 		"$id" "$path" "$offset" "$va" "$length" "$expected" >>"$manifest"
 }
 
-reset_p2p_stats()
+reset_ubdio_stats()
 {
-	printf '0\n' >/sys/kernel/debug/p2p_device/summary
+	printf '0\n' >/sys/kernel/debug/ubdio_device/summary
 }
 
 check_stats()
 {
 	local direction=$1
-	local summary=/sys/kernel/debug/p2p_device/summary
+	local summary=/sys/kernel/debug/ubdio_device/summary
 	local op
 	local -a active inactive
 
@@ -417,27 +417,27 @@ check_stats()
 		mixed)
 			active=(read write)
 			;;
-		*) die "invalid p2p statistics direction '$direction'" ;;
+		*) die "invalid ubdio statistics direction '$direction'" ;;
 	esac
 
 	for op in "${active[@]}"; do
 		awk -v field="${op}_io_issued:" \
 			'$1 == field { found = 1; if ($2 > 0) ok = 1 } END { exit !(found && ok) }' \
-			"$summary" || die "p2p issued no $op NVMe requests"
+			"$summary" || die "ubdio issued no $op NVMe requests"
 		awk -v field="${op}_io_bytes:" \
 			'$1 == field { found = 1; if ($2 > 0) ok = 1 } END { exit !(found && ok) }' \
-			"$summary" || die "p2p transferred no $op bytes"
+			"$summary" || die "ubdio transferred no $op bytes"
 	done
 	if [[ $direction != mixed ]]; then
 		for op in "${inactive[@]}"; do
-			grep -Eq "^${op}_io_issued: 0$" "$summary" || die "p2p unexpectedly issued $op NVMe requests"
-			grep -Eq "^${op}_io_bytes: 0$" "$summary" || die "p2p unexpectedly transferred $op bytes"
+			grep -Eq "^${op}_io_issued: 0$" "$summary" || die "ubdio unexpectedly issued $op NVMe requests"
+			grep -Eq "^${op}_io_bytes: 0$" "$summary" || die "ubdio unexpectedly transferred $op bytes"
 		done
 	fi
 	for op in read write; do
-		grep -Eq "^${op}_io_inflight: 0$" "$summary" || die "p2p $op I/O remains inflight"
-		grep -Eq "^${op}_io_failed: 0$" "$summary" || die "p2p $op completion failure recorded"
-		grep -Eq "^${op}_io_issue_failed: 0$" "$summary" || die "p2p $op submission failure recorded"
+		grep -Eq "^${op}_io_inflight: 0$" "$summary" || die "ubdio $op I/O remains inflight"
+		grep -Eq "^${op}_io_failed: 0$" "$summary" || die "ubdio $op completion failure recorded"
+		grep -Eq "^${op}_io_issue_failed: 0$" "$summary" || die "ubdio $op submission failure recorded"
 	done
 }
 
@@ -450,7 +450,7 @@ run_manifest()
 	local status
 	local -a command
 
-	reset_p2p_stats
+	reset_ubdio_stats
 	dmesg -C
 	case $api in
 		c)
@@ -458,17 +458,17 @@ run_manifest()
 				--manifest "$manifest" --mode "$mode")
 			;;
 		python)
-			command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
+			command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
 				"$SCRIPT_DIR/python_api_test.py" --topology "$topology" \
 				--manifest "$manifest" --mode "$mode")
 			;;
-		nds-c)
-			command=("$SCRIPT_DIR/nds_api_test" --topology "$topology" \
+		ubdio-c)
+			command=("$SCRIPT_DIR/ubdio_api_test" --topology "$topology" \
 				--manifest "$manifest" --mode "$mode")
 			;;
-		nds-python)
-			command=(env "PYTHONPATH=$REPO_ROOT/file_p2p" python3 \
-				"$SCRIPT_DIR/python_nds_api_test.py" --topology "$topology" \
+		ubdio-python)
+			command=(env "PYTHONPATH=$REPO_ROOT/file_ubdio" python3 \
+				"$SCRIPT_DIR/python_ubdio_api_test.py" --topology "$topology" \
 				--manifest "$manifest" --mode "$mode")
 			;;
 		*)

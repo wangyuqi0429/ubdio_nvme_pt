@@ -3,13 +3,13 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-KERNEL_VARIANT=${XDS_KERNEL_VARIANT:-}
-RESULT_ROOT=${XDS_RESULT_ROOT:-$HOME/xds-matrix-results}
-DEV1=${XDS_DEV_1:-/dev/nvme0n1}
-DEV2=${XDS_DEV_2:-/dev/nvme0n2}
-KSRC=${KSRC:-/home/xds/oe_knl}
+KERNEL_VARIANT=${UBDIO_KERNEL_VARIANT:-}
+RESULT_ROOT=${UBDIO_RESULT_ROOT:-$HOME/ubdio-matrix-results}
+DEV1=${UBDIO_DEV_1:-/dev/nvme0n1}
+DEV2=${UBDIO_DEV_2:-/dev/nvme0n2}
+KSRC=${KSRC:-/home/ubdio/oe_knl}
 STRESS_ITERATIONS=16
-RUN_CQ_RACE=${XDS_RUN_CQ_RACE:-0}
+RUN_CQ_RACE=${UBDIO_RUN_CQ_RACE:-0}
 VARIANT_DIR=
 RAW_DIR=
 
@@ -17,23 +17,23 @@ usage()
 {
 	cat <<EOF
 Usage:
-  XDS_KERNEL_VARIANT=kasan|nokasan [XDS_RESULT_ROOT=PATH] \\
+  UBDIO_KERNEL_VARIANT=kasan|nokasan [UBDIO_RESULT_ROOT=PATH] \\
     $0
 
-Run the XDS regression suite directly in the current VM. The script is
-destructive to XDS_DEV_1 and XDS_DEV_2.
+Run the UBDIO regression suite directly in the current VM. The script is
+destructive to UBDIO_DEV_1 and UBDIO_DEV_2.
 
 Required:
-  XDS_KERNEL_VARIANT  Explicit report variant: kasan or nokasan
+  UBDIO_KERNEL_VARIANT  Explicit report variant: kasan or nokasan
 
 Optional:
-  XDS_RESULT_ROOT     Matrix result root (default: \$HOME/xds-matrix-results)
-  XDS_DEV_1           First disposable NVMe namespace (default: /dev/nvme0n1)
-  XDS_DEV_2           Second disposable NVMe namespace (default: /dev/nvme0n2)
-  KSRC                 Matching kernel build tree (default: /home/xds/oe_knl)
-  XDS_TEST_BUILD_JOBS Parallel build jobs passed to the test suites
-  XDS_BASIC_PROFILE  Basic coverage profile: quick (default) or full
-  XDS_RUN_CQ_RACE     Include long live CQ-race stress on all topologies (0|1; default: 0)
+  UBDIO_RESULT_ROOT     Matrix result root (default: \$HOME/ubdio-matrix-results)
+  UBDIO_DEV_1           First disposable NVMe namespace (default: /dev/nvme0n1)
+  UBDIO_DEV_2           Second disposable NVMe namespace (default: /dev/nvme0n2)
+  KSRC                 Matching kernel build tree (default: /home/ubdio/oe_knl)
+  UBDIO_TEST_BUILD_JOBS Parallel build jobs passed to the test suites
+  UBDIO_BASIC_PROFILE  Basic coverage profile: quick (default) or full
+  UBDIO_RUN_CQ_RACE     Include long live CQ-race stress on all topologies (0|1; default: 0)
 EOF
 }
 
@@ -47,14 +47,14 @@ validate_options()
 {
 	case $KERNEL_VARIANT in
 		kasan | nokasan) ;;
-		"") die "set XDS_KERNEL_VARIANT to kasan or nokasan" ;;
-		*) die "XDS_KERNEL_VARIANT must be kasan or nokasan" ;;
+		"") die "set UBDIO_KERNEL_VARIANT to kasan or nokasan" ;;
+		*) die "UBDIO_KERNEL_VARIANT must be kasan or nokasan" ;;
 	esac
 	case $RUN_CQ_RACE in
 		0 | 1) ;;
-		*) die "XDS_RUN_CQ_RACE must be 0 or 1" ;;
+		*) die "UBDIO_RUN_CQ_RACE must be 0 or 1" ;;
 	esac
-	[[ -n $RESULT_ROOT ]] || die "XDS_RESULT_ROOT must not be empty"
+	[[ -n $RESULT_ROOT ]] || die "UBDIO_RESULT_ROOT must not be empty"
 	[[ -d $KSRC ]] || die "kernel build tree does not exist: $KSRC"
 }
 
@@ -67,7 +67,7 @@ prepare_result_directories()
 
 	if [[ -d $VARIANT_DIR ]] &&
 	   [[ -n $(find "$VARIANT_DIR" -mindepth 1 -print -quit) ]]; then
-		die "$VARIANT_DIR is not empty; select a new XDS_RESULT_ROOT"
+		die "$VARIANT_DIR is not empty; select a new UBDIO_RESULT_ROOT"
 	fi
 	mkdir -p "$RAW_DIR"
 }
@@ -107,16 +107,16 @@ run_suite()
 	local artifact_dir
 	local status
 	local -a environment=(
-		"XDS_DEV_1=$DEV1"
-		"XDS_DEV_2=$DEV2"
+		"UBDIO_DEV_1=$DEV1"
+		"UBDIO_DEV_2=$DEV2"
 		"KSRC=$KSRC"
-		"XDS_KERNEL_VARIANT=$KERNEL_VARIANT"
-		"XDS_TEST_KEEP_WORKDIR=1"
-		"XDS_TEST_WORKDIR=$RAW_DIR"
+		"UBDIO_KERNEL_VARIANT=$KERNEL_VARIANT"
+		"UBDIO_TEST_KEEP_WORKDIR=1"
+		"UBDIO_TEST_WORKDIR=$RAW_DIR"
 	)
 
-	if [[ -n ${XDS_TEST_BUILD_JOBS:-} ]]; then
-		environment+=("XDS_TEST_BUILD_JOBS=$XDS_TEST_BUILD_JOBS")
+	if [[ -n ${UBDIO_TEST_BUILD_JOBS:-} ]]; then
+		environment+=("UBDIO_TEST_BUILD_JOBS=$UBDIO_TEST_BUILD_JOBS")
 	fi
 
 	printf '\n==> Running %s/%s\n' "$KERNEL_VARIANT" "$suite"
@@ -130,7 +130,7 @@ run_suite()
 	fi
 
 	artifact_dir=$(
-		sed -n 's/^XDS test artifacts: //p' "$log_path" |
+		sed -n 's/^UBDIO test artifacts: //p' "$log_path" |
 			tail -n 1
 	)
 	[[ -n $artifact_dir ]] || die "$suite did not report its artifact directory"
@@ -159,19 +159,19 @@ main()
 	printf 'Kernel build tree: %s\n' "$KSRC"
 	printf 'WARNING: %s and %s will be destroyed.\n' "$DEV1" "$DEV2"
 
-	run_suite basic 1 "XDS_BASIC_PROFILE=${XDS_BASIC_PROFILE:-quick}" \
+	run_suite basic 1 "UBDIO_BASIC_PROFILE=${UBDIO_BASIC_PROFILE:-quick}" \
 		"$SCRIPT_DIR/basic_test.sh"
 	# The recorded basic + RAID0 stress union covers all full-matrix lines.
 	run_suite stress-raid0 0 \
-		"XDS_STRESS_MODE=raid0" \
-		"XDS_STRESS_ITERATIONS=$STRESS_ITERATIONS" \
+		"UBDIO_STRESS_MODE=raid0" \
+		"UBDIO_STRESS_ITERATIONS=$STRESS_ITERATIONS" \
 		"$SCRIPT_DIR/stress_test.sh"
 	run_suite cq-check-raid0 0 \
-		"XDS_STRESS_MODE=raid0" "$SCRIPT_DIR/cq_check_test.sh"
+		"UBDIO_STRESS_MODE=raid0" "$SCRIPT_DIR/cq_check_test.sh"
 	if [[ $RUN_CQ_RACE == 1 ]]; then
 		for mode in raid0 dm nvme; do
 			run_suite "cq-race-$mode" 0 \
-				"XDS_STRESS_MODE=$mode" \
+				"UBDIO_STRESS_MODE=$mode" \
 				"$SCRIPT_DIR/cq_race_test.sh"
 		done
 	fi

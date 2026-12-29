@@ -13,9 +13,9 @@
 #include <unistd.h>
 
 #include "debugfs_test.h"
-#include "file_p2p_api.h"
+#include "file_ubdio_api.h"
 
-#define TOPO_DEBUGFS_PATH "/sys/kernel/debug/p2p_device/topo"
+#define TOPO_DEBUGFS_PATH "/sys/kernel/debug/ubdio_device/topo"
 #define DEBUGFS_RACE_ITERATIONS 128
 
 static int block_geometry(const char *path, dev_t *dev, unsigned long long *sectors)
@@ -61,25 +61,25 @@ static int expect(const char *name, int actual, int expected)
 
 static int del_topo_reserved(int dev_fd, dev_t top_dev)
 {
-	struct topo_del_cfg cfg = {
+	struct ubdio_uapi_topo_del_cfg cfg = {
 		.top_dev = top_dev,
 		.reserved = 1,
 	};
 
-	if (ioctl(dev_fd, IOCTL_DEL_TOPO, &cfg) < 0)
+	if (ioctl(dev_fd, UBDIO_IOCTL_DEL_TOPO, &cfg) < 0)
 		return -errno;
 	return 0;
 }
 
-static int check_raid0_cfg(const char *name, struct topo_user_cfg *cfg, int expected)
+static int check_raid0_cfg(const char *name, struct ubdio_uapi_topo_cfg *cfg, int expected)
 {
-	int fd = new_p2p_fd();
+	int fd = new_ubdio_fd();
 	int err;
 
 	if (fd < 0)
 		return fd;
-	err = ioctl(fd, IOCTL_ADD_TOPO, cfg) < 0 ? -errno : 0;
-	close_p2p_fd(fd);
+	err = ioctl(fd, UBDIO_IOCTL_ADD_TOPO, cfg) < 0 ? -errno : 0;
+	close_ubdio_fd(fd);
 	return expect(name, err, expected);
 }
 
@@ -91,7 +91,7 @@ static int test_raid0_offsets(const char *topology, const char *member1,
 {
 	const unsigned long long chunk_sectors = 128;
 	const char *members[] = { member1, member2 };
-	struct topo_user_cfg *cfg;
+	struct ubdio_uapi_topo_cfg *cfg;
 	unsigned long long sectors = 0;
 	unsigned long long capacity = 0;
 	dev_t dev = 0;
@@ -226,12 +226,12 @@ int main(int argc, char **argv)
 		return EXIT_FAILURE;
 	}
 
-	owner_fd = new_p2p_fd();
+	owner_fd = new_ubdio_fd();
 	if (owner_fd < 0) {
 		err = owner_fd;
 		goto out;
 	}
-	other_fd = new_p2p_fd();
+	other_fd = new_ubdio_fd();
 	if (other_fd < 0) {
 		err = other_fd;
 		goto out;
@@ -295,9 +295,9 @@ int main(int argc, char **argv)
 
 out:
 	if (other_fd >= 0)
-		close_p2p_fd(other_fd);
+		close_ubdio_fd(other_fd);
 	if (owner_fd >= 0)
-		close_p2p_fd(owner_fd);
+		close_ubdio_fd(owner_fd);
 	if (err) {
 		fprintf(stderr, "topo_test failed: %s (%d)\n",
 			strerror(-err), err);

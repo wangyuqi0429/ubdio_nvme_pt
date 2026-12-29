@@ -1,15 +1,48 @@
-# introduction
+# UBDIO
 
-XDS provides a kernel module and userspace library to implement direct storage transfer between an NVMe SSD and an NPU.
+UBDIO provides a kernel module and userspace library to implement direct storage transfer between an NVMe SSD and an NPU.
+
+The current memory backend uses CANN's P2P page-table interfaces and the
+storage path uses the Linux NVMe driver. The UBDIO name does not imply that
+a UBMEM backend has already been implemented.
+
+## Naming and entry points
+
+Project-owned code, APIs, build targets, test configuration and documentation
+use `UBDIO` / `ubdio`. CANN's `hal_kernel_p2p_*` symbols and their page-table
+ABI types retain their vendor names. P2P in technical descriptions still
+means peer-to-peer access.
+
+| Component | Name |
+| --- | --- |
+| Driver module | `ubdio.ko` |
+| Character device | `/dev/ubdio_device` |
+| Debugfs directory | `/sys/kernel/debug/ubdio_device/` |
+| C library and public header | `libubdio.so`, `file_ubdio/ubdio_api.h` |
+| High-level Python module | `ubdio` |
+| Raw-extent Python module | `file_ubdio` |
+| C API prefix | `ubdio_` |
+| Kernel ioctl payload types | `ubdio_uapi_` |
+| Test and library environment variables | `UBDIO_*`, `UBDIO_LIB_ENV_*` |
+
+The source tree is organized around `ubdio_dev.c`, `ubdio_mem.c`,
+`ubdio_topo.c`, `ubdio_debugfs.c`, `ubdio_compat*.h` and `file_ubdio/`.
+Use the renamed headers, imports, symbols, environment variables and device
+paths together, and rebuild callers and Python extensions after updating.
+The ioctl numbers, payload layouts and UAPI version remain unchanged.
+
+See [the API guide](doc/ubdio_api.md),
+[deployment constraints](doc/ubdio_constraints.md) and
+[test instructions](test/README.md).
 
 # build
 
-## `p2p_dev.ko`
+## `ubdio.ko`
 
 ```
 $ make mod
-$ ls p2p_dev.ko
-p2p_dev.ko
+$ ls ubdio.ko
+ubdio.ko
 ```
 
 If the kernel source is not located at `/lib/modules/$(shell uname -r)/build`, use KSRC to specify its location:
@@ -18,18 +51,18 @@ If the kernel source is not located at `/lib/modules/$(shell uname -r)/build`, u
 $ make KSRC=/home/begin/code/oe_knl mod
 ```
 
-## `libnds.so`
+## `libubdio.so`
 
 ```
 $ make lib
-$ ls file_p2p/libnds.so file_p2p/libnds.so.0.1
+$ ls file_ubdio/libubdio.so file_ubdio/libubdio.so.0.1
 ```
 
-## NDS Python binding
+## UBDIO Python binding
 
 Currently it is built in-place.
 
 ```
 $ make binding
-$ ls file_p2p/nds.cpython*.so
+$ ls file_ubdio/ubdio.cpython*.so
 ```

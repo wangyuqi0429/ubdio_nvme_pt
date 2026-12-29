@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-CONFIG_FILE=${XDS_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
+CONFIG_FILE=${UBDIO_REMOTE_TEST_ENV:-$SCRIPT_DIR/remote_test.env}
 if [[ ! -r $CONFIG_FILE ]]; then
 	printf 'remote test configuration is not readable: %s\n' \
 		"$CONFIG_FILE" >&2
@@ -15,20 +15,20 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-REMOTE_HOST=${XDS_REMOTE_HOST:?set XDS_REMOTE_HOST in "$CONFIG_FILE"}
-REMOTE_USER=${XDS_REMOTE_USER:?set XDS_REMOTE_USER in "$CONFIG_FILE"}
-REMOTE_PORT=${XDS_REMOTE_PORT:?set XDS_REMOTE_PORT in "$CONFIG_FILE"}
-REMOTE_RUN_DIR=${XDS_REMOTE_RUN_DIR:?set XDS_REMOTE_RUN_DIR in "$CONFIG_FILE"}
-GUEST_USER=${XDS_GUEST_USER:?set XDS_GUEST_USER in "$CONFIG_FILE"}
-GUEST_PORT=${XDS_GUEST_PORT:?set XDS_GUEST_PORT in "$CONFIG_FILE"}
-GUEST_KEY=${XDS_GUEST_KEY:?set XDS_GUEST_KEY in "$CONFIG_FILE"}
-GUEST_REPO=${XDS_GUEST_REPO:?set XDS_GUEST_REPO in "$CONFIG_FILE"}
-GUEST_KSRC=${XDS_GUEST_KSRC:?set XDS_GUEST_KSRC in "$CONFIG_FILE"}
-GUEST_DEV_1=${XDS_GUEST_DEV_1:?set XDS_GUEST_DEV_1 in "$CONFIG_FILE"}
-GUEST_DEV_2=${XDS_GUEST_DEV_2:?set XDS_GUEST_DEV_2 in "$CONFIG_FILE"}
-KEEP_WORKDIR=${XDS_TEST_KEEP_WORKDIR:?set XDS_TEST_KEEP_WORKDIR in "$CONFIG_FILE"}
-RESULT_DIR=${XDS_RESULT_DIR:-/tmp/xds-remote-test.$(date -u +%Y%m%dT%H%M%SZ)}
-SSH_CONFIG=${XDS_SSH_CONFIG:-/dev/null}
+REMOTE_HOST=${UBDIO_REMOTE_HOST:?set UBDIO_REMOTE_HOST in "$CONFIG_FILE"}
+REMOTE_USER=${UBDIO_REMOTE_USER:?set UBDIO_REMOTE_USER in "$CONFIG_FILE"}
+REMOTE_PORT=${UBDIO_REMOTE_PORT:?set UBDIO_REMOTE_PORT in "$CONFIG_FILE"}
+REMOTE_RUN_DIR=${UBDIO_REMOTE_RUN_DIR:?set UBDIO_REMOTE_RUN_DIR in "$CONFIG_FILE"}
+GUEST_USER=${UBDIO_GUEST_USER:?set UBDIO_GUEST_USER in "$CONFIG_FILE"}
+GUEST_PORT=${UBDIO_GUEST_PORT:?set UBDIO_GUEST_PORT in "$CONFIG_FILE"}
+GUEST_KEY=${UBDIO_GUEST_KEY:?set UBDIO_GUEST_KEY in "$CONFIG_FILE"}
+GUEST_REPO=${UBDIO_GUEST_REPO:?set UBDIO_GUEST_REPO in "$CONFIG_FILE"}
+GUEST_KSRC=${UBDIO_GUEST_KSRC:?set UBDIO_GUEST_KSRC in "$CONFIG_FILE"}
+GUEST_DEV_1=${UBDIO_GUEST_DEV_1:?set UBDIO_GUEST_DEV_1 in "$CONFIG_FILE"}
+GUEST_DEV_2=${UBDIO_GUEST_DEV_2:?set UBDIO_GUEST_DEV_2 in "$CONFIG_FILE"}
+KEEP_WORKDIR=${UBDIO_TEST_KEEP_WORKDIR:?set UBDIO_TEST_KEEP_WORKDIR in "$CONFIG_FILE"}
+RESULT_DIR=${UBDIO_RESULT_DIR:-/tmp/ubdio-remote-test.$(date -u +%Y%m%dT%H%M%SZ)}
+SSH_CONFIG=${UBDIO_SSH_CONFIG:-/dev/null}
 
 readonly REMOTE_TARGET=$REMOTE_USER@$REMOTE_HOST
 readonly -a REMOTE_SSH=(
@@ -83,11 +83,11 @@ started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf '==> running basic_test.sh in the guest\n'
 set +e
 guest_exec sudo -n env \
-	"XDS_DEV_1=$GUEST_DEV_1" \
-	"XDS_DEV_2=$GUEST_DEV_2" \
+	"UBDIO_DEV_1=$GUEST_DEV_1" \
+	"UBDIO_DEV_2=$GUEST_DEV_2" \
 	"KSRC=$GUEST_KSRC" \
-	"XDS_BASIC_PROFILE=${XDS_BASIC_PROFILE:-quick}" \
-	"XDS_TEST_KEEP_WORKDIR=$KEEP_WORKDIR" \
+	"UBDIO_BASIC_PROFILE=${UBDIO_BASIC_PROFILE:-quick}" \
+	"UBDIO_TEST_KEEP_WORKDIR=$KEEP_WORKDIR" \
 	"$GUEST_REPO/test/basic_test.sh" 2>&1 | tee "$TEST_LOG"
 test_status=${PIPESTATUS[0]}
 set -e
@@ -109,10 +109,10 @@ if (( kernel_status == 0 )); then
 fi
 
 guest_artifacts=$(
-	sed -n 's/^XDS test artifacts: //p' "$TEST_LOG" | tail -n 1
+	sed -n 's/^UBDIO test artifacts: //p' "$TEST_LOG" | tail -n 1
 )
 artifact_status=0
-if [[ $guest_artifacts =~ ^/tmp/xds-basic-test\.[[:alnum:]]+$ ]]; then
+if [[ $guest_artifacts =~ ^/tmp/ubdio-basic-test\.[[:alnum:]]+$ ]]; then
 	printf '==> downloading guest artifacts from %s\n' "$guest_artifacts"
 	guest_exec sudo -n tar -C "${guest_artifacts%/*}" -czf - \
 		"${guest_artifacts##*/}" \

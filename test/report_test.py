@@ -12,7 +12,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORT_PATH = SCRIPT_DIR / "report.py"
-SPEC = importlib.util.spec_from_file_location("xds_report", REPORT_PATH)
+SPEC = importlib.util.spec_from_file_location("ubdio_report", REPORT_PATH)
 if SPEC is None or SPEC.loader is None:
     raise RuntimeError(f"cannot load {REPORT_PATH}")
 REPORT = importlib.util.module_from_spec(SPEC)
@@ -55,8 +55,8 @@ def write_identity(directory: Path, variant: str) -> None:
     kasan = variant == "kasan"
     config = "CONFIG_KASAN=y" if kasan else "# CONFIG_KASAN is not set"
     contents = (
-        f"UNAME=Linux test 6.6.0-xds-{variant} #1 SMP\n"
-        f"VERSION=6.6.0-xds-{variant}\n"
+        f"UNAME=Linux test 6.6.0-ubdio-{variant} #1 SMP\n"
+        f"VERSION=6.6.0-ubdio-{variant}\n"
         f"VARIANT={variant}\n"
         f"KASAN_ENABLED={'true' if kasan else 'false'}\n"
         f"KASAN_CONFIG={config}\n"
@@ -255,6 +255,54 @@ class ReportTest(unittest.TestCase):
             self.assertIn("## kasan/stress-raid0.c.normal", markdown)
             self.assertIn("stress-i0015-w15", markdown)
 
+    def test_legacy_artifact_names_remain_readable(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            create_complete_fixture(base)
+            for variant in REPORT.EXPECTED_VARIANTS:
+                directory = base / variant
+                identity = directory / "kernel.info"
+                identity.write_text(
+                    "\n".join(
+                        line.replace("ubdio-", "xds-")
+                        for line in identity.read_text().splitlines()
+                        if not line.startswith("VARIANT=")
+                    ) + "\n",
+                    encoding="utf-8",
+                )
+                for path in list(directory.glob("*")):
+                    if path.suffix not in (".out", ".dmesg"):
+                        continue
+                    path.write_text(
+                        path.read_text().replace("api=ubdio-", "api=nds-"),
+                        encoding="utf-8",
+                    )
+                    legacy_name = path.name.replace(".ubdio-", ".nds-")
+                    if legacy_name != path.name:
+                        path.rename(path.with_name(legacy_name))
+
+            report = REPORT.build_report(base)
+            self.assertEqual(report.validation_errors, [])
+            self.assertTrue(all("xds-" in item.version for item in report.kernel_variants))
+            self.assertTrue(all(".nds-" not in suite.label for suite in report.suites))
+            self.assertTrue(any(".nds-" in suite.output_path for suite in report.suites))
+            cases = REPORT.parse_cases("api=nds-c case=legacy ret=0 expected=0\n")
+            self.assertEqual(cases[0].api, "ubdio-c")
+
+    def test_legacy_alias_cannot_hide_duplicate_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            create_complete_fixture(base)
+            directory = base / "kasan"
+            source = directory / "stress-raid0.ubdio-c.normal.out"
+            alias = directory / "stress-raid0.nds-c.normal.out"
+            alias.write_text(source.read_text(), encoding="utf-8")
+            alias.with_suffix(".dmesg").write_text("", encoding="utf-8")
+            self.assertTrue(any(
+                "duplicate suite after name normalization" in error
+                for error in REPORT.build_report(base).validation_errors
+            ))
+
     def test_stress_matrix_selection(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -288,14 +336,14 @@ class ReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             create_complete_fixture(base)
-            (base / "kasan/stress-raid0.nds-c.registered.out").unlink()
+            (base / "kasan/stress-raid0.ubdio-c.registered.out").unlink()
             self.assertTrue(any(
                 "stress suites differ" in error
                 for error in REPORT.build_report(base).validation_errors
             ))
 
     def test_cq_checks_reject_incomplete_results(self) -> None:
-        label = "cq-check-raid0.cq-race.nds-c.registered"
+        label = "cq-check-raid0.cq-race.ubdio-c.registered"
         mutations = {
             "missing suite": None,
             "missing case": lambda text: text.split("\n", 1)[1],
@@ -317,14 +365,14 @@ class ReportTest(unittest.TestCase):
                 self.assertTrue(REPORT.build_report(base).validation_errors)
 
     def test_cq_drain_can_consume_completions(self) -> None:
-        text = cq_check_output("cq-race-drain", "nds-c")
+        text = cq_check_output("cq-race-drain", "ubdio-c")
         text = text.replace("completed=128", "completed=127")
         self.assertEqual(REPORT.validate_cq_check_output(
-            "cq-check-raid0.cq-race-drain.nds-c.normal", text,
+            "cq-check-raid0.cq-race-drain.ubdio-c.normal", text,
         ), [])
         self.assertEqual(REPORT.suite_dimensions(
-            "cq-check-raid0.cq-race-drain.nds-c.registered",
-        ), ("cq-check-raid0", "nds-c", "registered", "cq-race-drain"))
+            "cq-check-raid0.cq-race-drain.ubdio-c.registered",
+        ), ("cq-check-raid0", "ubdio-c", "registered", "cq-race-drain"))
 
     def test_duplicate_case_lines_are_not_dropped(self) -> None:
         cases = REPORT.parse_cases(
@@ -351,13 +399,13 @@ class ReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             create_complete_fixture(base)
-            label = "cq-race-drain-live-smoke.nds-c"
+            label = "cq-race-drain-live-smoke.ubdio-c"
             for variant, count in (("nokasan", 2), ("kasan", 3)):
                 directory = base / variant
                 (directory / f"{label}.dmesg").touch()
                 (directory / f"{label}.out").write_text(
                     "".join(
-                        f"api=nds-c case=smoke-{i} ret=0 expected=0\n"
+                        f"api=ubdio-c case=smoke-{i} ret=0 expected=0\n"
                         for i in range(count)
                     ),
                     encoding="utf-8",
@@ -365,7 +413,7 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(REPORT.build_report(base).validation_errors, [])
 
             (base / "kasan" / f"{label}.out").write_text(
-                "api=nds-c case=smoke-0 ret=-5 expected=0\n", encoding="utf-8",
+                "api=ubdio-c case=smoke-0 ret=-5 expected=0\n", encoding="utf-8",
             )
             self.assertIn(
                 f"kasan/{label}: 1 test cases failed",

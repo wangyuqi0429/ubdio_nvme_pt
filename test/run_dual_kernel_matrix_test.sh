@@ -8,20 +8,20 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 CONFIG_FILE=$WORK_DIR/remote.env
 : >"$CONFIG_FILE"
-export XDS_REMOTE_TEST_ENV=$CONFIG_FILE
-export XDS_REMOTE_HOST=example.invalid
-export XDS_REMOTE_USER=tester
-export XDS_REMOTE_PORT=22
-export XDS_GUEST_USER=xds
-export XDS_GUEST_PORT=22222
-export XDS_GUEST_KEY=/tmp/key
-export XDS_GUEST_REPO=/home/xds/xds
-export XDS_GUEST_KSRC=/home/xds/oe_knl
-export XDS_GUEST_DEV_1=/dev/nvme0n1
-export XDS_GUEST_DEV_2=/dev/nvme0n2
-export XDS_RESULT_DIR=$WORK_DIR/results
-export XDS_SSH_CONFIG=/tmp/xds-ssh-config
-export XDS_BASIC_PROFILE=quick
+export UBDIO_REMOTE_TEST_ENV=$CONFIG_FILE
+export UBDIO_REMOTE_HOST=example.invalid
+export UBDIO_REMOTE_USER=tester
+export UBDIO_REMOTE_PORT=22
+export UBDIO_GUEST_USER=ubdio
+export UBDIO_GUEST_PORT=22222
+export UBDIO_GUEST_KEY=/tmp/key
+export UBDIO_GUEST_REPO=/home/ubdio/ubdio
+export UBDIO_GUEST_KSRC=/home/ubdio/oe_knl
+export UBDIO_GUEST_DEV_1=/dev/nvme0n1
+export UBDIO_GUEST_DEV_2=/dev/nvme0n2
+export UBDIO_RESULT_DIR=$WORK_DIR/results
+export UBDIO_SSH_CONFIG=/tmp/ubdio-ssh-config
+export UBDIO_BASIC_PROFILE=quick
 
 # shellcheck source=run_dual_kernel_matrix.sh
 source "$SCRIPT_DIR/run_dual_kernel_matrix.sh"
@@ -81,7 +81,7 @@ test_running_config_is_restored()
 test_ssh_config_is_honored()
 {
 	[[ ${REMOTE_SSH[1]} == -F ]]
-	[[ ${REMOTE_SSH[2]} == "$XDS_SSH_CONFIG" ]]
+	[[ ${REMOTE_SSH[2]} == "$UBDIO_SSH_CONFIG" ]]
 	grep -Fq "'ssh -F %q -p %q" \
 		"$SCRIPT_DIR/run_dual_kernel_matrix.sh"
 }
@@ -97,11 +97,11 @@ test_default_suite_selection()
     local actual expected profile variant
     for variant in nokasan kasan; do
         for profile in quick full; do
-            actual=$(XDS_BASIC_PROFILE=$profile run_variant "$variant")
+            actual=$(UBDIO_BASIC_PROFILE=$profile run_variant "$variant")
             expected=$(printf '%s\n' \
-                "$variant basic basic_test.sh XDS_BASIC_PROFILE=$profile" \
-                "$variant stress-raid0 stress_test.sh XDS_STRESS_MODE=raid0 XDS_STRESS_ITERATIONS=16" \
-                "$variant cq-check-raid0 cq_check_test.sh XDS_STRESS_MODE=raid0")
+                "$variant basic basic_test.sh UBDIO_BASIC_PROFILE=$profile" \
+                "$variant stress-raid0 stress_test.sh UBDIO_STRESS_MODE=raid0 UBDIO_STRESS_ITERATIONS=16" \
+                "$variant cq-check-raid0 cq_check_test.sh UBDIO_STRESS_MODE=raid0")
             [[ $actual == "$expected" ]] || return 1
         done
     done
