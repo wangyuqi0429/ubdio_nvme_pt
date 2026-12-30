@@ -1,5 +1,8 @@
 # UBDIO UBMEM Host 内核资源接口
 
+后续已增加独立的 [Decoder HPA 映射查询](ubdio_ubmem_decoder_mapping.md)。
+下文描述 provider 资源接口；provider_uba 与 Decoder UBA 不可混用。
+
 ## 已实现的范围
 
 按本次确认的范围，Host 内核取得 UBA、EID/token 和不透明资源句柄，供后续对接。
@@ -33,7 +36,7 @@ release_ret = ubdio_ubmem_release(mem);
 仅有一个 aclrtMalloc 地址不构成已注册的证明。服务不会替内存提供者伪造注册，
 缺少注册、调用者不匹配或 provider 不支持时，真实错误会返回给调用方。
 
-查询结果包含 uba、size、eid、token_id、读写/执行/token-required 权限。
+查询结果包含 provider_uba、size、eid、token_id、读写/执行/token-required 权限。
 provider 的原始 mem_handle 保留在私有对象内，不向用户态输出内核指针。
 
 ## 所有权与失效
@@ -41,10 +44,11 @@ provider 的原始 mem_handle 保留在私有对象内，不向用户态输出�
 - acquire 在 HBM 所属进程的上下文中执行；使用同进程 simple mode，ctx=NULL。
 - 相同 TGID、addr、size 的重复 acquire 共享底层资源，每次成功增加一个调用方引用。
   每个成功 acquire 都需要一次 release；只有最后一次引用释放才调用底层 release。
-- 存活资源的 query/release 需要同一 TGID。错误上下文返回 -EXDEV；release 失败不消耗引用。
+- query/release 需要同一 TGID，包括失效后的 release。错误上下文返回 -EXDEV；release 失败不消耗引用。
 - 采用实机 provider 要求的 require_pin=0、require_invalidate=1，注册真实失效回调。
-- 失效回调将对象置为 invalidated，并释放底层 UBA 记录。之后 query 返回 -ESTALE；
-  调用方仍须释放自己的句柄引用。没有 DMA 在途处理，因为本接口禁止提交 DMA。
+- 失效回调将对象置为 REVOKING，之后 query 返回 -ESTALE。
+  回调在 owner TGID 中时释放 UBA，否则保留并要求 owner 清理；所有引用及 HAL 映射
+  释放后进入 REVOKED。没有 DMA 在途处理，因为本接口禁止提交 DMA。
 - 回调 tag 不重复使用，避免旧回调命中新对象；对象与 query/release/回调用互斥锁协调。
 - 对象持有 PID 引用，避免数字 PID 重用混淆身份；存在资源引用时持有模块引用。
 

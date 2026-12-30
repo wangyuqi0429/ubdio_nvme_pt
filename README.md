@@ -7,6 +7,9 @@ storage path uses the Linux NVMe driver. An optional UBMEM Host-kernel resource
 service obtains UBA, EID/token and opaque resource handles through real
 ubdevshm interfaces. It does not map a CPU VA or supply NVMe DMA addresses.
 See [the UBMEM resource API](doc/ubdio_ubmem_api.md).
+Optional [HPA queries](doc/ubdio_ubmem_decoder_mapping.md) use the existing
+HAL page-table interface on UB-connected 950DT devices.
+They do not change the NVMe DMA submission path.
 
 ## Naming and entry points
 

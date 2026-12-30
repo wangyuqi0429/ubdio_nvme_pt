@@ -20,7 +20,7 @@ UBDIO_UBMEM ?= $(if $(filter mod_ubmem,$(MAKECMDGOALS)),1,0)
 export UBDIO_UBMEM
 ifeq ($(UBDIO_UBMEM),1)
 obj-m += ubdio_ubmem.o
-ubdio_ubmem-objs := ubdio_mem_ubmem.o
+ubdio_ubmem-objs := ubdio_mem_ubmem.o ubdio_ubmem_hpa.o
 else ifneq ($(UBDIO_UBMEM),0)
 $(error UBDIO_UBMEM must be 0 or 1)
 endif

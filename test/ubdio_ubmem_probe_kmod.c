@@ -9,6 +9,47 @@
 #include "../ubdio_mem_ubmem.h"
 #include "ubdio_ubmem_probe_uapi.h"
 
+static long mapping_probe(void __user *user)
+{
+	struct ubdio_ubmem_mapping_probe result;
+	struct ubdio_ubmem *mem;
+	struct ubdio_ubmem_desc provider;
+	struct ubdio_ubmem_span span;
+	int err, release_err;
+
+	if (copy_from_user(&result, user, sizeof(result)))
+		return -EFAULT;
+	if (result.reserved[0] || result.reserved[1])
+		return -EINVAL;
+	err = ubdio_ubmem_acquire(result.addr, result.size, &mem);
+	if (err)
+		return err;
+	err = ubdio_ubmem_query(mem, &provider);
+	if (err)
+		goto release;
+	err = ubdio_ubmem_get_span(mem, result.offset, result.bytes, &span);
+	if (err)
+		goto release;
+	result.provider_uba = provider.provider_uba;
+	result.hpa = span.hpa;
+	result.span_bytes = span.size;
+	result.page_size = span.page_size;
+	result.eid = provider.eid;
+	result.token_id = provider.token_id;
+	result.permissions = provider.readable | (provider.writeable << 1) |
+		(provider.executable << 2) | (provider.token_required << 3);
+release:
+	release_err = ubdio_ubmem_release(mem);
+	if (release_err) {
+		pr_err("ubdio_ubmem_probe: mapping release retained reference: %d\n", release_err);
+		return release_err;
+	}
+	if (err)
+		return err;
+	/* Diagnostic snapshot only: the mapping has already been released. */
+	return copy_to_user(user, &result, sizeof(result)) ? -EFAULT : 0;
+}
+
 static long probe_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct ubdio_ubmem_probe_result result;
@@ -17,6 +58,8 @@ static long probe_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	void __user *user = (void __user *)arg;
 	int err, release_err;
 
+	if (cmd == UBDIO_UBMEM_MAPPING_PROBE)
+		return mapping_probe(user);
 	if (cmd != UBDIO_UBMEM_PROBE)
 		return -ENOTTY;
 	if (copy_from_user(&result, user, sizeof(result)))
@@ -39,7 +82,7 @@ static long probe_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	err = ubdio_ubmem_query(second, &duplicate);
 	if (err)
 		goto release;
-	if (desc.uba != duplicate.uba || desc.size != duplicate.size ||
+	if (desc.provider_uba != duplicate.provider_uba || desc.size != duplicate.size ||
 	    desc.eid != duplicate.eid || desc.token_id != duplicate.token_id ||
 	    desc.size != result.size) {
 		err = -EIO;
@@ -53,7 +96,7 @@ static long probe_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	err = ubdio_ubmem_query(first, &duplicate);
 	if (err)
 		goto release;
-	result.uba = desc.uba;
+	result.provider_uba = desc.provider_uba;
 	result.resource_size = desc.size;
 	result.eid = desc.eid;
 	result.token_id = desc.token_id;
